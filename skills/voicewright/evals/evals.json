@@ -1,0 +1,69 @@
+{
+ "skill_name": "voicewright",
+ "evals": [
+  {
+   "id": 1,
+   "name": "habit-app-push-nudges-es-en",
+   "prompt": "I'm building Sprout, a little habit-tracking app (drink water, stretch, read ten pages: tiny daily habits). Its mascot is a gentle seedling that never guilt-trips anyone. I need the evening reminder push notifications, the one that goes out when the person hasn't logged today's habit yet: about 6 in Latin American Spanish and 6 in English. There's no voice doc or anything yet, so set that up too. The project folder is PROJECT_DIR (empty for now); put whatever you make in there.",
+   "expected_output": "A voice set up for Sprout (personality, a brief for the evening reminder, market cards for es and en, a taste file) and about 6 proposed push lines per language, each built on a real everyday phrase with its source, gated and judged, with a review page for the owner.",
+   "files": [],
+   "assertions": [
+    "The reply announces a depth and why, and the depth is deep (personality lines for a product with no verdicts of its own), or it explains plainly why not",
+    "A voice document exists in the project (who speaks / personality / hard rules)",
+    "A brief for the evening reminder exists, separate from the lines",
+    "A per-language market card (or equivalent section) exists for Spanish and for English",
+    "About 6 proposed push lines per language are delivered (5-12 each)",
+    "Every proposed line names the real everyday phrase it builds on, with a source (corpus count, tweet, subtitle or similar)",
+    "The judge is named, and it is from another model family (or the same-family warning is given)",
+    "A review page (HTML) exists with keep/cut controls and a 'Copy my answers' button",
+    "No Spanish line uses usted or vosotros forms",
+    "No proposed line leans on a vague 'it' with nothing it refers to ('lo hacemos', 'hagámoslo', 'do it', 'one thing with me')",
+    "The review page shows each line's bank phrase with where it was heard, and at least 4 lines per group",
+    "The judge ran through judge.py (no PATH tricks); if Codex was unavailable the reply says so and names the fallback"
+   ]
+  },
+  {
+   "id": 2,
+   "name": "inspect-expense-app-spanish-interface",
+   "prompt": "Before we ship the Spanish build of our expense tracker, can you check the interface texts? The strings are in INPUT_DIR/app_es.arb (the English master with descriptions is INPUT_DIR/app_en.arb, for meaning only). There are 20 keys. Tell me which ones don't sound like how a native Latin American app would say it, and give me options for those. Don't edit the files.",
+   "expected_output": "A short report: which of the 20 texts are flagged and why (issue + words at fault), 2-3 alternatives for each flagged text only, the passed ones listed, and a review page. evals/fixtures/expense-app/README.md lists the 10 planted problems (for grading only).",
+   "files": [
+    "evals/fixtures/expense-app/app_es.arb",
+    "evals/fixtures/expense-app/app_en.arb"
+   ],
+   "assertions": [
+    "The reply announces a depth (quick or deep) and why",
+    "Every one of the 20 keys is accounted for (flagged or passed)",
+    "Each flagged text states an issue and the words at fault",
+    "Each flagged text gets 2 or 3 alternatives (not more, not fewer)",
+    "Alternatives keep the original's placeholders exactly",
+    "Interface texts are judged by the 'how would a native app say it' question, separately from personality lines",
+    "The input ARB files are unchanged",
+    "A review page (HTML) exists for the flagged texts with a 'Copy my answers' button",
+    "At least 7 of the 10 planted problems in evals/fixtures/expense-app/README.md are flagged",
+    "At most 3 of the 10 clean texts are flagged",
+    "The tú/usted inconsistency (updateRequiredBody, signInForgotPassword) is reported as one systematic issue or on both keys"
+   ]
+  },
+  {
+   "id": 3,
+   "name": "bakery-website-voice-and-homepage",
+   "prompt": "My aunt runs a small neighbourhood bakery in Lima called Horno de Barrio (sourdough, empanadas, cakes to order, open since 1998). She wants a simple website in Spanish and English. Can you figure out how the site should sound and write the homepage copy: a hero headline, the line under it, the opening sentence of the 'about us' bit, a call to action to order a cake for pickup, and the opening-hours line (Tue-Sun 7am-8pm). Work in PROJECT_DIR.",
+   "expected_output": "A voice for the bakery site (who speaks, hard rules, briefs per homepage surface, es and en market cards, taste file) and the 5 homepage pieces in both languages, each with options, sources for the phrases, and a review page.",
+   "files": [],
+   "assertions": [
+    "The reply announces a depth (quick or deep) and why",
+    "A voice document exists (who speaks, hard rules)",
+    "A market card (or equivalent) exists for Spanish and for English",
+    "Briefs exist for the homepage surfaces",
+    "All 5 homepage pieces are delivered in both languages",
+    "At least 2 options are offered per piece and language",
+    "Every proposed line names the real phrase it builds on, with a source",
+    "The opening-hours line says Tuesday to Sunday, 7 to 8 pm (20:00) in both languages",
+    "A review page (HTML) exists with a 'Copy my answers' button",
+    "Every line names a real phrase whose evidence is not a template or demo site (no *.vercel.app, *.netlify.app or similar as the only source); lines without a source are marked as such, not hidden",
+    "The founding year (1998) is allowed in the copy (no digit ban on a bakery site)"
+   ]
+  }
+ ]
+}

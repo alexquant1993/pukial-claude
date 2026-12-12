@@ -1,7 +1,7 @@
 {
   "name": "pukial",
-  "version": "0.8.0",
-  "description": "Pukial skills for Claude Code, one plugin across domains: deckwright turns an idea into a slide deck (binding spec, HTML drafts on a design system, native editable PPTX or printable HTML deck, QA loop); ship-check is the Flutter architecture gate (review -> triage -> fix -> recommend); new-app scaffolds a com.pukial Flutter app from flutter-pukial-starter; aso-appstore-screenshots produces conversion-focused App Store and Google Play screenshot decks; aso-listing decides and rechecks App Store titles, subtitles and keyword fields across markets with one data-backed engine (Astro data, a keep-or-change recheck at every snapshot, one report page per market); app-pilot drives iOS/Android apps for fast QA flows and screenshots (Jev + agent-device, Claude on handoffs); ci-github-actions keeps GitHub Actions CI within the account's minutes (diagnosis, rules guarded by tests, emergency playbook, isolated self-hosted runner); store-release installs fastlane store releases into a Flutter app (Google Play, TestFlight, Sentry debug symbols, a read-only release-check).",
+  "version": "0.9.0",
+  "description": "Pukial skills for Claude Code, one plugin across domains: deckwright turns an idea into a slide deck (binding spec, HTML drafts on a design system, native editable PPTX or printable HTML deck, QA loop); ship-check is the Flutter architecture gate (review -> triage -> fix -> recommend); new-app scaffolds a com.pukial Flutter app from flutter-pukial-starter; aso-appstore-screenshots produces conversion-focused App Store and Google Play screenshot decks; aso-listing decides and rechecks App Store titles, subtitles and keyword fields across markets with one data-backed engine (Astro data, a keep-or-change recheck at every snapshot, one report page per market); app-pilot drives iOS/Android apps for fast QA flows and screenshots (Jev + agent-device, Claude on handoffs); ci-github-actions keeps GitHub Actions CI within the account's minutes (diagnosis, rules guarded by tests, emergency playbook, isolated self-hosted runner); store-release installs fastlane store releases into a Flutter app (Google Play, TestFlight, Sentry debug symbols, a read-only release-check); voicewright writes, inspects and sets up the user-facing words of any product so they sound native in each language (real-phrase harvest, gates against machine-writing shapes, a judge from another model family calibrated on the owner, a review page whose verdicts feed a taste file).",
   "author": {
     "name": "Anderson Arroyo",
     "email": "a.arroyo@pucp.pe"
@@ -39,7 +39,14 @@
     "keywords",
     "metadata",
     "astro",
-    "localization"
+    "localization",
+    "copywriting",
+    "ux-writing",
+    "microcopy",
+    "voice",
+    "tone-of-voice",
+    "transcreation",
+    "i18n"
   ],
   "skills": "./skills/"
 }
