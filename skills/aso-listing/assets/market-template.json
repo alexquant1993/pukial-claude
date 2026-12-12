@@ -1,0 +1,37 @@
+{
+ "_help": "One file per listing x storefront. Copy to <workspace>/<locale>.json and fill every <...>. Keys starting with _ are ignored. Field guide: references/runbook.md step 1.",
+ "store": "<2-letter storefront code, e.g. us, de, jp>",
+ "locale": "<App Store Connect locale of the listing, e.g. en-US, de-DE>",
+ "lang": "<en|de|fr|nl|es|it|pt|ja|ko|zh ...: drives plural folding (en) and substring matching (ja, zh)>",
+ "brand": "<Brand exactly as it appears in the title>",
+ "market_scale": 1.0,
+ "horizon_ratings": 0,
+ "title_visible": 26,
+ "limits": {
+  "title": 30,
+  "subtitle": 30,
+  "keywords": 100
+ },
+ "min_popularity": 5,
+ "title_templates": [
+  "{A} - {B}",
+  "{A} App - {B}",
+  "{A} & {W} - {B}"
+ ],
+ "subtitle_separators": [
+  ", ",
+  " & "
+ ],
+ "category_id": "<Apple genre id of the primary category, e.g. 6015 Finance; used by discover>",
+ "platform": "iphone",
+ "category_words": [
+  "<local name of the app's App Store category, e.g. Finance, Finanzen, Health & Fitness>"
+ ],
+ "stopwords": [],
+ "banned": [],
+ "seeds": {
+  "<intent_1, e.g. one per core feature from the app profile>": [],
+  "<intent_2>": []
+ },
+ "relevance": {}
+}
