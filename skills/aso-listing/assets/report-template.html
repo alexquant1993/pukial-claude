@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<meta name="claude:search" content="An App Store listing report by market. Pick a market to see the title, subtitle and keyword field in use, the verdict to keep or change it, and keyword tables with popularity, difficulty and score bars: the keywords covered, the contenders for the title and subtitle, the keywords left out, and the best title and subtitle combinations.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@600&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0b1726);--ink:light-dark(#10223a,#e8f1f8);--sky:light-dark(#4fb3e8,#123a57);--org:#ff7a1a;--soft:light-dark(#f1f6f9,#12253a);--line:light-dark(#dbe6ee,#24405a);--mute:light-dark(#4a5d70,#9fb3c6);--paper:light-dark(#ffffff,#0f1f31);--track:light-dark(#d9dee3,#2a3c50);--g:#34b560;--y:#f2c230;--r:#f0483e;--ft:light-dark(#d9f4e1,#12442a);--fs:light-dark(#ffe6cf,#5a3310);--fk:light-dark(#fff3bf,#4d4410)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:Outfit,Inter,sans-serif;font-weight:600;line-height:1.08;margin:0 0 .35em}
+h1{font-size:clamp(30px,4.4vw,46px)}h2{font-size:clamp(21px,2.6vw,27px)}
+.band{padding-block:clamp(22px,3.2vw,44px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.top{background:var(--sky)}.top p{margin:.2em 0 0;max-width:70ch}
+.alt{background:var(--soft)}
+.mk{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
+.mk button{font:600 15px Inter,sans-serif;min-height:44px;padding:8px 16px;border-radius:22px;border:2px solid var(--ink);background:transparent;color:var(--ink);cursor:pointer}
+.mk button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+button:focus-visible,tr[tabindex]:focus-visible{outline:3px solid var(--org);outline-offset:2px}
+.grid{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:28px;align-items:start}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:28px}
+@media(max-width:900px){.grid{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:18px;margin-bottom:16px}
+.card h3{font:600 14px Inter,sans-serif;color:var(--mute);margin:0 0 10px}
+.fld{margin:0 0 14px}
+.fld small{display:flex;justify-content:space-between;color:var(--mute);font-size:13px;margin-bottom:4px}
+.fld div{font-size:19px;font-weight:600;padding:8px 10px;border-radius:7px;overflow-wrap:anywhere}
+.t div{background:var(--ft)}.s div{background:var(--fs)}
+.k div{background:var(--fk);font-size:15px;font-weight:400;display:flex;flex-wrap:wrap;gap:4px 6px}
+.k span{background:var(--paper);border-radius:4px;padding:1px 6px}
+.big{display:flex;gap:22px;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:12px;margin-top:4px}
+.big b{font:600 30px/1 Outfit,sans-serif;display:block}.big span{font-size:13.5px;color:var(--mute)}
+.verdict{font-size:18px;font-weight:600;border-inline-start:5px solid var(--org);padding:8px 14px;background:var(--soft);margin:0 0 6px;max-width:90ch}
+.next{margin:0 0 18px;color:var(--mute);padding-inline-start:19px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14.5px}
+th,td{text-align:start;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:middle}
+th{font-size:13px;color:var(--mute);font-weight:600;white-space:nowrap}
+tbody tr:nth-child(even){background:var(--soft)}
+.alt tbody tr:nth-child(even){background:var(--bg)}
+#all tr[tabindex]{cursor:pointer}
+.m{display:grid;grid-template-columns:2.1em minmax(40px,1fr);gap:6px;align-items:center;font-variant-numeric:tabular-nums}
+.m i{height:6px;border-radius:3px;background:var(--track);display:block;overflow:hidden}
+.m i u{display:block;height:100%;border-radius:3px}
+.w,.pill{font-size:12.5px;padding:2px 8px;border-radius:10px;white-space:nowrap}
+.w.title{background:var(--ft)}.w.subtitle{background:var(--fs)}.w.cross{background:var(--fk)}
+.pill{font-weight:600;background:var(--track)}.pill.change,.pill.check{background:var(--org);color:#10223a}.pill.remeasure{background:var(--y);color:#10223a}
+.cap{font-size:13.5px;color:var(--mute);margin:8px 0 0;max-width:85ch}
+.star{color:var(--org);font-weight:600;white-space:nowrap}
+kbd{font:inherit;font-weight:600}
+@media(max-width:600px){table{font-size:13.5px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 8px;padding-inline-start:8.5em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute);font-size:13px}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<section class="band top"><div class="wrap">
+<h1 id="h1"></h1>
+<p id="sub"></p>
+<div class="mk" id="mk" role="group" aria-label="Market"></div>
+</div></section>
+
+<section class="band alt" id="allband"><div class="wrap">
+<h2>All markets</h2>
+<div class="scroll"><table class="stack" id="all"><thead><tr><th>Market</th><th>Verdict</th><th>Title</th><th>Subtitle</th><th>Score</th><th>Taps a day</th><th>Data</th></tr></thead><tbody id="allrows"></tbody></table></div>
+<p class="cap">Score: fixed scale from taps a day; every 10 points is twice the taps a day, 100 is about 1,000 or more. Pick a row to open that market.</p>
+</div></section>
+
+<section class="band"><div class="wrap">
+<p class="verdict" id="verdict"></p>
+<p class="next" id="next"></p>
+<div class="grid">
+<div>
+<h2 id="h-list"></h2>
+<div id="cards"></div>
+<p class="cap">Colours show where a keyword sits: <span class="w title">Title</span> <span class="w subtitle">Subtitle</span> <span class="w cross">Keyword field</span></p>
+</div>
+<div>
+<h2>Keywords this listing covers</h2>
+<div class="scroll"><table class="stack"><thead id="covhead"></thead><tbody id="rows"></tbody></table></div>
+<p class="cap" id="covcap"></p>
+<div id="sugbox"><h2 style="margin-top:28px">Keywords the suggested listing covers</h2>
+<div class="scroll"><table class="stack"><thead><tr><th>Keyword</th><th>Where</th><th>Popularity</th><th>Difficulty</th><th>Fit</th><th>Our rank</th><th>Taps a day</th><th>Our score</th></tr></thead><tbody id="sugrows"></tbody></table></div></div>
+</div>
+</div>
+</div></section>
+
+<section class="band alt"><div class="wrap cols">
+<div>
+<h2>Contenders for the title</h2>
+<div class="scroll"><table class="stack"><thead><tr><th></th><th>Keyword</th><th>Popularity</th><th>Difficulty</th><th>Fit</th><th>Taps in title</th><th>Score</th></tr></thead><tbody id="tc"></tbody></table></div>
+<p class="cap">Each keyword scored as if it were in the title. ★ is in our title. Score: the same fixed scale as <kbd>Our score</kbd>.</p>
+</div>
+<div>
+<h2>Contenders for the subtitle</h2>
+<div class="scroll"><table class="stack"><thead><tr><th></th><th>Keyword</th><th>Popularity</th><th>Difficulty</th><th>Fit</th><th>Taps it adds</th><th>Score</th></tr></thead><tbody id="sc"></tbody></table></div>
+<p class="cap">What each keyword adds in the subtitle, next to our title. ★ is in our subtitle. Score: the same fixed scale as <kbd>Our score</kbd>.</p>
+</div>
+</div></section>
+
+<section class="band"><div class="wrap cols">
+<div id="missbox">
+<h2>Left out, and why</h2>
+<div class="scroll"><table class="stack"><thead><tr><th>Keyword</th><th>Popularity</th><th>Difficulty</th><th>Fit</th><th>Taps in title</th><th>Score</th><th>Why not</th></tr></thead><tbody id="miss"></tbody></table></div>
+</div>
+<div>
+<h2>Best combinations</h2>
+<div class="scroll"><table class="stack"><thead id="althead"></thead><tbody id="alts"></tbody></table></div>
+<p class="cap" id="altcap"></p>
+</div>
+</div></section>
+
+<section class="band alt"><div class="wrap"><p class="cap" id="foot"></p></div></section>
+
+<script>
+{
+const D=__DATA__;
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const $=id=>document.getElementById(id);
+const fit={H:'High',M:'Medium',L:'Low'}, where={title:'Title',subtitle:'Subtitle',cross:'Keyword field'};
+const whyNot={other:"The store's other listing already covers it",fit:'Weak fit: people searching this want something else',few:'Few searches',room:'No room: the title and subtitle are full with stronger keywords'};
+const verdict={keep:'Keep',change:'Change suggested',check:'Possible change',remeasure:'Keep for now'};
+const bar=(v,col)=>`<span class="m">${esc(v)}<i><u style="width:${Math.max(2,Math.min(100,Number(v)||0))}%;background:var(--${col})"></u></i></span>`;
+const pop=v=>bar(v,v>=60?'g':'y'), dif=v=>bar(v,v>=60?'r':'y');
+const kw=r=>`<strong>${esc(r.phrase)}</strong>${r.late?' ⚠':''}${r.open?' ◇':''}`;
+const rank=r=>r.real_rank?(r.real_rank<1000?'#'+r.real_rank:'not in top 100'):(r.rank>10?'below 10':'#'+r.rank);
+const card=(name,x,lim,taps)=>`<div class="card"><h3>${name}</h3>
+ <div class="fld t"><small><span>Title</span><span>${[...x.title].length}/${lim.title}</span></small><div>${esc(x.title)}</div></div>
+ <div class="fld s"><small><span>Subtitle</span><span>${[...x.subtitle].length}/${lim.subtitle}</span></small><div>${esc(x.subtitle)}</div></div>
+ <div class="fld k"><small><span>Keyword field (hidden)</span><span>${[...x.keywords].length}/${lim.keywords}</span></small><div>${x.keywords.split(',').map(w=>`<span>${esc(w)}</span>`).join('')}</div></div>
+ <div class="big">${taps}</div></div>`;
+const show=i=>{
+ const d=D.listings[i], R=d.report, sc=r=>r.score==null?'':bar(r.score,'g'), tp=r=>esc(r.taps??'');
+ $('verdict').textContent=d.headline; $('next').textContent=d.next_step?'Next: '+d.next_step:''; $('next').hidden=!d.next_step;
+ $('h-list').textContent='What to put in the store: '+d.market;
+ const big=`<div><b>${esc(R.taps)}</b><span>estimated taps a day from search${R.both_listings?', both listings this store searches':''}</span></div><div><b>${esc(R.score??'')}</b><span>score (fixed scale)</span></div><div><b>${Number(d.primary_ratings).toLocaleString()}</b><span>ratings ${d.ratings_real?'(real)':'assumed'}, ${esc(d.primary_horizon)}</span></div><div><b>${R.targets}</b><span>keywords measured and relevant</span></div>`;
+ $('cards').innerHTML=card('In use',d.live,d.limits,big)+(R.suggested?card('Suggested',R.suggested,d.limits,`<div><b>${esc(R.suggested.taps)}</b><span>estimated taps a day from search</span></div><div><b>${esc(R.suggested.score??'')}</b><span>score (fixed scale)</span></div>`):'');
+ $('covhead').innerHTML='<tr><th>Keyword</th><th>Where</th><th>Popularity</th><th>Difficulty</th><th>Fit</th><th>Our rank</th><th>Taps a day</th><th>Our score</th></tr>';
+ const anyOpen=[R.covered,R.title_c,R.sub_c,R.missed,(R.suggested||{}).covered||[]].some(a=>a.some(r=>r.open));
+ const covRow=r=>`<tr><td>${kw(r)}</td><td><span class="w ${r.where}">${where[r.where]}</span></td><td>${pop(r.pop)}</td><td>${dif(r.diff)}</td><td>${fit[r.fit]}</td><td>${rank(r)}</td><td>${tp(r)}</td><td>${sc(r)}</td></tr>`;
+ $('sugbox').hidden=!R.suggested; $('sugrows').innerHTML=R.suggested?R.suggested.covered.map(covRow).join(''):'';
+ $('rows').innerHTML=R.covered.map(covRow).join('');
+ $('covcap').innerHTML=(R.covered_n>R.covered.length?`The ${R.covered.length} most valuable of ${R.covered_n} covered keywords. `:'')+`<kbd>Popularity</kbd> and <kbd>Difficulty</kbd> are Astro's numbers, 0 to 100. <kbd>Fit</kbd>: how well the search matches what the app does. <kbd>Our rank</kbd>: where the app should land at the ratings shown${d.launched?' (real rank where Astro tracks it)':''}. <kbd>Taps a day</kbd>: what the keyword is worth where it sits, from searches × our rank × fit. <kbd>Our score</kbd>: the same taps on a fixed scale where every 10 points is twice the taps a day; 100 is about 1,000 or more. It never depends on the other keywords, so it compares across dates and markets.`+(R.cross_with?` This store also searches the ${esc(R.cross_with)} listing: taps count ${R.cross_rule==='B'?'only what this listing adds to it':'half this listing alone, half what it adds to the other'}.`:'')+(R.late_n?` ⚠ jumped from near zero since ${esc(d.data_then)}: probably measured late then, so don't rely on it until it is re-measured.`:'')+(anyOpen?` ◇ its top 10 holds almost no rated apps: easy to rank, but a sign the search may bring fewer taps than estimated.`:'');
+ const cont=x=>`<tr><td class="star">${x.chosen?'★':''}</td><td>${kw(x)}</td><td>${pop(x.pop)}</td><td>${dif(x.diff)}</td><td>${fit[x.fit]}</td><td>${tp(x)}</td><td>${sc(x)}</td></tr>`;
+ $('tc').innerHTML=R.title_c.map(cont).join(''); $('sc').innerHTML=R.sub_c.map(cont).join('');
+ $('missbox').hidden=!R.missed.length;
+ $('miss').innerHTML=R.missed.map(m=>`<tr><td>${kw(m)}</td><td>${pop(m.pop)}</td><td>${dif(m.diff)}</td><td>${fit[m.fit]}</td><td>${tp(m)}</td><td>${sc(m)}</td><td>${whyNot[m.why]??''}</td></tr>`).join('');
+ const held=R.late_n&&R.combos.some(c=>c.gain_held!=null);
+ const gain=(g,live)=>live?'0%':g==null?'–':(g>=0?'+':'−')+Math.abs(g).toFixed(1)+'%';
+ const sure=anyOpen&&R.combos.every(c=>c.taps_sure!=null);
+ $('althead').innerHTML='<tr><th></th><th>Title</th><th>Subtitle</th><th>Score</th><th>Taps a day</th><th>Gain vs in use</th>'+(held?'<th>Gain without the ⚠ jumps</th>':'')+(sure?'<th>Taps a day without ◇</th>':'')+'<th>Note</th></tr>';
+ $('alts').innerHTML=R.combos.map(c=>`<tr><td class="star">${c.live?'★ in use':c.suggested?'→ suggested':''}</td><td>${esc(c.title)}</td><td>${esc(c.subtitle)}</td><td>${esc(c.score??'')}</td><td>${esc(c.taps)}</td><td>${esc(gain(c.gain,c.live))}</td>${held?`<td>${esc(gain(c.gain_held,c.live))}</td>`:''}${sure?`<td>${esc(c.taps_sure)}</td>`:''}<td>${esc(c.note)}</td></tr>`).join('');
+ $('altcap').textContent='This table decides: a title and subtitle share words and space, so they are scored together. Score: fixed scale from taps a day; every 10 points is twice the taps a day, 100 is about 1,000 or more. Gain vs in use: how many percent more (or fewer) taps a day than the listing in use, averaged over the model\'s assumptions; a change needs 10% or more, and anything less stays with the listing in use.'+(held?' Gain without the ⚠ jumps: the same with those keywords at their earlier popularity; a change counts only if it reaches the bar both ways.':'')+(sure?' Taps a day without ◇: the same estimate if the ◇ keywords brought nothing; an option that leads in both columns wins either way.':'');
+ $('foot').textContent=`${d.market}: data from Astro, ${d.data_now}. Report of ${d.date}. Ranks and taps are the model's estimates, good for comparing options, not forecasts.${d.launched?'':' Before launch: ranks are estimated.'}`;
+ for(const b of $('mk').children)b.setAttribute('aria-pressed',b.dataset.i==i);
+};
+$('h1').textContent=D.app+"'s listing, market by market";
+const tally=Object.entries(D.listings.reduce((a,d)=>(a[d.state]=(a[d.state]||0)+1,a),{})).map(([s,n])=>`${n} ${verdict[s].toLowerCase()}`).join(' · ');
+$('sub').textContent=`${D.listings.length} market${D.listings.length>1?'s':''}: ${tally}. Pick a market for the title, subtitle and keywords to use there, and the numbers behind each keyword.`;
+$('mk').innerHTML=D.listings.map((d,i)=>`<button type="button" id="m-${i}" data-i="${i}">${esc(d.market)}</button>`).join('');
+$('mk').addEventListener('click',e=>{const b=e.target.closest('button');if(b)show(+b.dataset.i)});
+$('allband').hidden=D.listings.length<2;
+$('allrows').innerHTML=D.listings.map((d,i)=>`<tr tabindex="0" data-i="${i}"><td><strong>${esc(d.market)}</strong></td><td><span class="pill ${d.state}">${verdict[d.state]}</span></td><td>${esc(d.live.title)}</td><td>${esc(d.live.subtitle)}</td><td>${esc(d.report.score??'')}</td><td>${esc(d.report.taps)}</td><td>${esc(d.data_now)}</td></tr>`).join('');
+const pick=e=>{const r=e.target.closest('tr[data-i]');if(r&&(e.type==='click'||e.key==='Enter')){show(+r.dataset.i);$('verdict').scrollIntoView({block:'start'})}};
+$('allrows').addEventListener('click',pick);$('allrows').addEventListener('keydown',pick);
+show(0);
+}
+</script>
+</body>
+</html>

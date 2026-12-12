@@ -1,0 +1,91 @@
+{
+ "_help": "The live App Store listing per locale: the on-disk source of truth a recheck reads. Written by scripts/listings.py (init, import, cross, adopt), not by hand. Schema: references/workspace.md.",
+ "app": "Leafkeep",
+ "brand": "Leafkeep",
+ "platform": "iOS",
+ "astro_app_id": "100",
+ "app_store_id": null,
+ "launched": null,
+ "strategy_doc": "<link to the report page or strategy doc>",
+ "listings": {
+  "en-CA": {
+   "market_files": [
+    "en-CA.json"
+   ],
+   "storefronts": [
+    "ca"
+   ],
+   "title": "Plant Care App - Leafkeep",
+   "subtitle": "Watering Reminder & Journal",
+   "keywords": "houseplant,light,meter,log,photo,guide,schedule,indoor,fern,succulent",
+   "decided": "2026-09-01",
+   "data_date": "2026-09-01",
+   "data_refresh_ids": {
+    "ca": "2026-09-01T10:00:00"
+   },
+   "scores_at_decision": {
+    "date": "2026-09-01",
+    "score": 73,
+    "taps_per_day": {
+     "launch": 120,
+     "6 months": 160,
+     "12 months": 300
+    }
+   },
+   "cross": {
+    "with": "fr-CA",
+    "market_file": "fr-CA.json",
+    "role": "primary",
+    "rule": "AB"
+   },
+   "alternatives": [
+    {
+     "label": "v1",
+     "title": "Plant Care App - Leafkeep",
+     "subtitle": "Watering Reminder, Plant Log",
+     "keywords": "houseplant,light,meter,journal,photo,guide,schedule,indoor,fern,succulent",
+     "gain_at_decision_pct": -1.2
+    }
+   ],
+   "notes": "Why this set won, in one line."
+  },
+  "fr-CA": {
+   "market_files": [
+    "fr-CA.json"
+   ],
+   "storefronts": [
+    "ca"
+   ],
+   "title": "Soin des Plantes - Leafkeep",
+   "subtitle": "Rappel d'arrosage, journal",
+   "keywords": "plante,interieur,lumiere,guide,photo,calendrier,fougere,succulente",
+   "decided": "2026-09-01",
+   "data_date": "2026-09-01",
+   "data_refresh_ids": {
+    "ca": "2026-09-01T10:00:00"
+   },
+   "scores_at_decision": {
+    "date": "2026-09-01",
+    "score": 77,
+    "taps_per_day": {
+     "6 months": 210
+    },
+    "taps_per_day_basis": "both listings searched"
+   },
+   "cross": {
+    "with": "en-CA",
+    "market_file": "en-CA.json",
+    "role": "secondary",
+    "rule": "B",
+    "tags": {
+     "soin des plantes": "H",
+     "arrosage": "H"
+    }
+   },
+   "notes": "Picked by what it adds to en-CA (rule B): the Canada store searches both listings."
+  }
+ },
+ "rating_horizons": {
+  "_after_launch": "replace the assumed horizons with real counts per storefront, e.g. {\"us\": {\"now\": 140, \"6 months\": 600, \"12 months\": 2000}}"
+ }
+}
