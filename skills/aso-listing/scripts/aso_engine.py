@@ -24,7 +24,9 @@ Scoring model (all constants live in MODEL and are calibrated in model.json):
     traffic(pop)   estimated relative search volume from Astro popularity (exponential curve)
     reach(p, R)    share of that phrase's taps we can win: our estimated rank in p's top 10 when we
                    hold R ratings (we slot above every app with fewer ratings), read off the
-                   rank->tap-share curve. value is therefore in estimated search taps per day.
+                   rank->tap-share curve (calibrated: what apps predicted at that rank really earn).
+                   An open keyword (top 10 of almost unrated apps) counts at a tenth of that: its
+                   demand is unproven. value is therefore in estimated search taps per day.
     relevance      H / M / L from the market file (X = excluded)
     field_weight   title > subtitle > phrase assembled across fields
 
@@ -32,7 +34,7 @@ Field scores: each field's contribution normalised to the best value that field 
 all searched candidates (0-100). Overall: total normalised the same way. Coverage: total as a
 share of the ideal (every relevant phrase exact-matched in the title) - comparable across markets.
 """
-import argparse, datetime, json, math, os, re, shutil, statistics, subprocess, sys, time, unicodedata
+import argparse, contextlib, datetime, json, math, os, re, shutil, statistics, subprocess, sys, time, unicodedata
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ASTRO = os.environ.get("ASO_ASTRO_SH", os.path.join(HERE, "astro.sh"))
@@ -553,10 +555,41 @@ def tap_share(rank):
     return curve[rank - 1] if rank <= len(curve) else MODEL["tap_share_beyond"]
 
 
+def is_open(serp):
+    """An open keyword: its top 10's median app holds under open_keyword.max_median_ratings ratings. Apps that rank
+    there have gathered very few ratings, a sign the search brings far fewer taps than its popularity suggests,
+    wherever we would land in it. Marked ◇ in reports."""
+    o = MODEL.get("open_keyword") or {}
+    rc = [(a.get("ratingCount") or 0) for a in serp]
+    return (statistics.median(rc) if rc else 0) < o.get("max_median_ratings", 100)
+
+
+def open_value():
+    """The share of its estimate an open keyword counts for (open_keyword.value; 1.0 in a model without it)."""
+    return (MODEL.get("open_keyword") or {}).get("value", 1.0)
+
+
+@contextlib.contextmanager
+def open_value_as(v):
+    """Score with open keywords at another share of their estimate: 1.0 = the full estimate, 0 = without them."""
+    o = MODEL.setdefault("open_keyword", {})
+    had, saved = "value" in o, o.get("value")
+    o["value"] = v
+    try:
+        yield
+    finally:
+        if had:
+            o["value"] = saved
+        else:
+            del o["value"]
+
+
 def reach(serp, ratings):
-    """Our rank if we slot above every top-10 app with fewer ratings than we hold."""
+    """(share of the phrase's taps we can win, our rank) if we slot above every top-10 app with fewer ratings than
+    we hold. An open keyword (is_open) counts at open_value() of its share: its demand is unproven."""
     rank = 1 + sum(1 for a in serp if (a.get("ratingCount") or 0) >= max(ratings, 1))
-    return tap_share(rank), rank
+    share = tap_share(rank)
+    return (share * open_value() if is_open(serp) else share), rank
 
 
 REL = {"H": 1.0, "M": 0.5, "L": 0.15, "X": 0.0}

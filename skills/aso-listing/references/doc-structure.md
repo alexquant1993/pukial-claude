@@ -25,8 +25,9 @@ A market selector, then for the chosen market:
    the suggested set beside it when there is one. Estimated taps a day and the score.
 3. **Keywords this listing covers**: keyword, where it sits (title, subtitle, keyword field),
    popularity and difficulty as Astro's bars, fit, our rank, taps a day, our score. ◇ marks an open
-   keyword: we would rank in its top 3 and its top 10 holds almost no rated apps, so it is easy to win
-   but its taps are unproven. With `--compare`, ⚠ marks a keyword that jumped from near zero since the
+   keyword: its top 10 holds almost no rated apps, a sign that few people download from this search,
+   so its demand is unproven. Its taps a day and score already count it at 10% of its estimate
+   (`method.md` §2). With `--compare`, ⚠ marks a keyword that jumped from near zero since the
    earlier data (probably measured late). With a suggested set, the same table for that set follows.
 4. **Contenders for the title** and **for the subtitle**: the best keywords for each field scored
    alone ("Taps in title" / "Taps it adds", then Score), ★ on the ones in use. They explain the
@@ -35,12 +36,13 @@ A market selector, then for the chosen market:
    score and reason.
 6. **Best combinations**: title and subtitle pairs scored together: ★ in use, → suggested | Title |
    Subtitle | Score | Taps a day | Gain vs in use | (Gain without the ⚠ jumps, `--compare` only) |
-   (Taps a day without ◇) | Note, the native-speaker note from `results/<locale>.md`, or "Same title
+   (Taps a day at full estimate, when a ◇ keyword changes a combination's taps) | Note, the native-speaker note from `results/<locale>.md`, or "Same title
    and subtitle. Keyword field: +a, +b; −c" for a keyword-field-only change. Sorted by gain. This
    table decides, because a title and subtitle share words and space. It holds the listing in use,
-   every set someone has read, and the best optimizer sets (at most two per title). An option that
-   leads in both taps columns wins either way; one that leads only with ◇ is a bet on unproven
-   searches, and the verdict line says so.
+   every set someone has read, and the best optimizer sets (at most two per title). Score, taps a day
+   and gain count ◇ keywords at 10%, so the top row is the one to pick. "Taps a day at full estimate"
+   shows the same with ◇ keywords counted in full: a lead that shows only there is a bet on unproven
+   demand. If half or more of a suggested set's gain still rests on ◇ keywords, the verdict line says so.
 
 **Score** is one fixed scale from taps a day: every 10 points is twice the taps, 100 is about 1,000 or
 more (`method.md` §4). It never depends on what else is in the report, so a keyword's or a listing's

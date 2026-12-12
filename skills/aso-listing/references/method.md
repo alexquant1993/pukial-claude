@@ -22,6 +22,7 @@ day it should win, summed over every relevant phrase it can rank for:
 
 ```
 value(phrase) = searches(popularity) × tap share at our reachable rank × relevance × field weight
+                × 0.1 if the phrase is an open keyword (◇, §2)
 ```
 
 Taps a day is a model unit, not a forecast. It is good for **comparing options on the same data**
@@ -35,7 +36,8 @@ model the decision used).
 | Factor | What it is | Source | Confidence |
 |---|---|---|---|
 | Searches | `254.44 × (e^(0.0615·pop) − e^(0.0615·5))` daily impressions from Apple's popularity score (5–100). Popularity 5 is Apple's "too small to measure" floor and is worth 0. | SplitMetrics × Phiture 2019 regression on 30,805 US Search Ads terms | Medium: real measured data, US-only, 2019. The exponential shape is the reliable part. |
-| Tap share | Share of a phrase's taps by rank: 28.4% (#1), 6.2%, 2.7%, 1.4%, 1.3%, 1.2%, 1.1%, 1.1%, 1.0%, 1.0%, then 0.2% | SplitMetrics 2018 search tap-through by rank | Medium: one vendor, 2018; Apple has since added ad slots, so absolute shares are likely lower. |
+| Tap share | Share of a phrase's taps by **predicted** rank: 6.5% (#1 to #3), 3.5% (#4, #5), 1.4% (#6 to #10), then 0.2% | Backtest of the reachable-rank rule, 2026-12-12: 675 top 10s in 11 storefronts, 9,755 app × phrase pairs (apps with the phrase in their name or subtitle). Each app's real rank was read on the SplitMetrics 2018 curve (28.4% at #1, 6.2%, 2.7%, 1.4%, then about 1%) and averaged by the rank the rule predicted. | Medium: measured, and stable across the 11 storefronts (#1 to #3 between 5.1% and 9.7%). An upper bound for a new app: every app tested had reached at least one top 10. The 2018 curve under it is one vendor's; the same source gives a median of 7.1% at #1 against its 28.4% average. |
+| Open keyword (◇) | A phrase whose top 10's median app holds under 100 ratings counts at 10% of its value, whatever rank we would reach there | Judgement, the cautious end of a 10% to 50% range. Evidence: the apps ranking for such phrases gather ratings at 6% to 15% of the rate the modelled taps would produce. | Low: the right share is unknown until demand is measured (§8). |
 | Reachable rank | We slot above every app in the phrase's live top 10 that has fewer ratings than we expect to hold | Judgement anchored on Incipia's top-10 study (ratings are the strongest public predictor; no hard minimum) | Low–medium: the main assumption, so the gain averages over it. |
 | Relevance | H 1.0 · M 0.5 · L 0.15 · X 0 — how well the app serves the searcher's intent | The relevance tags in the market file (the only human judgement) | Judgement; kept strict by the tag rules in SKILL.md. |
 | Field weight | Title 1.0 · subtitle 0.6 · assembled from several fields 0.3 | Assumption: no published numbers; title > subtitle > keyword field is the consensus ordering | Low, so the gain averages over four weightings. |
@@ -133,12 +135,14 @@ makes is whether today's cache *is* the data the listing was decided on (`data_r
 `data_date` against the cache marker): then it is a keep, because the owner chose with these numbers.
 A refresh still in progress (top 10s incomplete) is noted in both modes.
 
-- **Open keywords (◇).** The reach model puts the app above every top-10 app with fewer ratings, so a
-  keyword whose top 10 holds almost no rated apps gets rank #1 and the largest tap share. That makes
-  it look very valuable, but a top 10 of apps with 0 to 80 ratings is also evidence that the search
-  sends few downloads (or is very new). The recheck marks a keyword ◇ when the app would rank top 3
-  and the median top-10 app has under 100 ratings, and shows each combination's taps a day with and
-  without those keywords. Prefer the option that leads both ways.
+- **Open keywords (◇).** A top 10 of apps with 0 to 80 ratings is evidence that the search sends few
+  downloads (or is very new), wherever we would land in it: at #1 above the small apps, or at #5
+  below a few large apps that rank there on general strength. The engine marks a keyword ◇
+  when the median top-10 app has under 100 ratings, and counts it at 10%
+  of its value everywhere: keyword tables, scores, gains, the optimizer and the verdict
+  (`model.json → open_keyword`). The combinations table shows "Taps a day at full estimate" beside it,
+  and the verdict line warns when half or more of a suggested set's gain still rests on ◇ keywords.
+  A workspace `model.json` without `open_keyword` counts them in full, as before.
 
 **With `--compare` (on request; `--snapshot` and `--since-last` imply it)** the recheck also compares
 with earlier data, and these apply:
@@ -179,8 +183,18 @@ with earlier data, and these apply:
 
 - Good for **ranking options on the same data**. Not a traffic or revenue forecast. The fixed score
   compares across dates and markets only as far as the model's taps a day do.
-- The traffic and tap-share curves are 2018–19 public studies; Apple has added ad slots above
-  organic results since.
+- **The reachable-rank rule is weak**: on apps already in a top 10 it names the exact rank 14% of the
+  time (a random guess: 10%) and misses by 2.6 places on average. The tap share by predicted rank
+  (§2) absorbs that error on average; it cannot say where one app will land on one phrase.
+- **The searches curve is a ceiling.** The 2019 study fitted the highest impressions seen at each
+  popularity, not a typical term, and Apple rescaled popularity in October 2025. The shape is what the
+  model relies on; the level is unproven, most of all below popularity 35.
+- **The title is scored only as a place for keywords.** Every searcher reads it, so a niche title can
+  lower taps from every other search. The model cannot see that: weigh it before any retitle.
+- **Nothing here is checked against a real tap before release.** Demand can be measured: Apple Ads on
+  a pre-order (impressions ÷ impression share per exact-match phrase), or the same on the live app.
+  A measured phrase should replace the 10% for open keywords.
+- The 2018 tap-share study predates the ad slots Apple has added above organic results.
 - Field weights and rating horizons are assumptions; the gain (and the optimizer's Robust) average over them.
 - Market size is a proxy (benchmark apps' rating ratios), and is weakest where incumbents hold
   hundreds of thousands of ratings (Japan and Korea, for one budgeting app).
@@ -199,6 +213,7 @@ with earlier data, and these apply:
   market file) > real ratings from `real` > `listings.json → rating_horizons` > the model's assumption.
 - It also reads the app's real rank per target phrase with history (`get_keyword_performance`). The
   recheck shows real against estimated rank, with the rank 7, 30 and 60 days ago, and flags phrases
-  where the two differ enough to change the tap share 3-fold or more. That is the first real
+  where the two differ enough to change the tap share 3-fold or more (read on the model's curve,
+  which is by predicted rank: a coarse reading once the real rank is known). That is the first real
   evidence on the reach assumption; a pattern across many phrases (e.g. real ranks consistently
   worse than estimated) is a reason to revisit the model, not one phrase.

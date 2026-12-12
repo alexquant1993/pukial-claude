@@ -395,22 +395,18 @@ def scale_check(then, now):
 
 # ----------------------------------------------------------------------------- the report's tables
 FEW_SEARCHES = 20  # a left-out keyword below this popularity is "few searches"
-EASY_RANK, THIN_RATINGS = 3, 100  # an "open" keyword: we would rank top 3 and its top 10's median app has under 100 ratings
 
 
-def is_open(serp, rank):
-    """A keyword whose top 10 holds almost no rated apps. Ranking there is easy, which is why the model
-    gives it a high tap share; but apps that rank there have gathered very few ratings, a sign the search
-    may bring fewer taps than estimated. Shown, and counted separately, never hidden."""
-    rc = [(x.get("ratingCount") or 0) for x in serp]
-    return rank <= EASY_RANK and (statistics.median(rc) if rc else 0) < THIN_RATINGS
-
-
-def open_taps(mk, t, s, k):
-    """Taps a day a set owes to open keywords (see is_open), at the primary horizon."""
-    r0 = mk.m["horizon_ratings"]
-    return sum(r["value"] for r in mk.score(t, s, k, detail=True)[2]
-               if is_open(mk.astro.serp(r["phrase"]), r["rank"]))
+def taps_with_open(share, mk, pair, r, ph):
+    """A set's taps a day at the primary horizon with open keywords (E.is_open, ◇) at `share` of their estimate:
+    1.0 = the full estimate, 0 = without them. `pair` given: the storefront searches both listings."""
+    tsk = (r["title"], r["subtitle"], r["keywords"])
+    with E.open_value_as(share):
+        if pair:
+            d = {h: pair.total(tsk, rr, E.MODEL["field_weight"], True) for h, rr in pair.H.items()}
+        else:
+            d = {h: mk.score(*tsk, ratings=rr)[0] for h, rr in E.horizons(mk).items()}
+    return round(d[ph] if ph in d else next(iter(d.values())))
 
 
 def keyword_tables(mk, then, t, s, k, real=None, late=(), pair=None, rule="A"):
@@ -455,7 +451,7 @@ def keyword_tables(mk, then, t, s, k, real=None, late=(), pair=None, rule="A"):
         pop, diff = pops.get(E.fold(p), [5, 0])[:2]
         b = dict(phrase=p, pop=pop, pop_then=then.pops.get(E.fold(p), [None])[0] if then else None, diff=diff,
                  fit=fit[p], rank=rank_of(p), late=E.fold(p) in late)
-        b["open"] = is_open(serp_of(p), b["rank"])
+        b["open"] = E.is_open(serp_of(p))
         if p in real:
             b["real_rank"] = real[p] or 1000  # tracked but unranked
         here = E.where(t, s, k, p, m)
@@ -825,7 +821,11 @@ def main():
         if r not in keep and per_title.get(r["title"], 0) < 2:
             keep.append(r)
             per_title[r["title"]] = per_title.get(r["title"], 0) + 1
-    sure = lambda r: None if both else round(taps_of(r) - open_taps(now, r["title"], r["subtitle"], r["keywords"]))
+    # Open keywords (◇) count at E.open_value() of their estimate. Beside it: the same taps at the full estimate,
+    # and (for the headline's warning) without them.
+    open_pair = pair_now if both else None
+    sure = lambda r: taps_with_open(0.0, now, open_pair, r, ph)
+    full = lambda r: taps_with_open(1.0, now, open_pair, r, ph)
     combos = []
     for r in sorted(keep[:12], key=by_gain):
         if same_text(r, live):
@@ -839,23 +839,25 @@ def main():
         combos.append(dict(label=r["label"], title=r["title"], subtitle=r["subtitle"], keywords=r["keywords"],
                            score=E.fixed_score(taps), taps=taps, gain=r["gain_pct"], live=r["label"] == "live",
                            suggested=res["state"] in ("change", "check") and r["label"] == res["best"], note=note,
-                           gain_held=r.get("gain_held_pct") if gain_held is not None else None, taps_sure=sure(r)))
+                           gain_held=r.get("gain_held_pct") if gain_held is not None else None, taps_sure=sure(r),
+                           taps_full=full(r)))
     if not any(c["live"] for c in combos):
         taps = round(taps_of(live_row))
         combos.insert(0, dict(label="live", title=live["title"], subtitle=live["subtitle"], keywords=live["keywords"],
                               score=E.fixed_score(taps), taps=taps, gain=0.0, live=True, suggested=False, note="",
-                              gain_held=0.0 if gain_held is not None else None, taps_sure=sure(live_row)))
+                              gain_held=0.0 if gain_held is not None else None, taps_sure=sure(live_row),
+                              taps_full=full(live_row)))
     late = set(scale["jumped"]) if scale else set()
     kt_pair = dict(pair=pair_now, rule=rule) if both else {}
     sug_c = next((c for c in combos if c["suggested"]), None)
     live_c = next(c for c in combos if c["live"])
-    if sug_c and sug_c["taps_sure"] is not None and sug_c["taps"] > live_c["taps"]:
+    if sug_c and sug_c["taps"] > live_c["taps"]:
         share = 1 - max(0, sug_c["taps_sure"] - live_c["taps_sure"]) / (sug_c["taps"] - live_c["taps"])
         if share >= 0.5:
             res["headline"] += (f" {share:.0%} of its gain comes from keywords whose top 10 holds almost no rated apps "
-                                "(◇): easy to rank, but the taps are unproven.")
+                                "(◇): their demand is unproven.")
     rep = keyword_tables(now, then, live["title"], live["subtitle"], live["keywords"], context["real_ranks"], late, **kt_pair)
-    rep.update(combos=combos, taps=round(taps_of(live_row)), score=E.fixed_score(round(taps_of(live_row))), both_listings=both, late_n=len(late),
+    rep.update(combos=combos, open_value=E.open_value(), taps=round(taps_of(live_row)), score=E.fixed_score(round(taps_of(live_row))), both_listings=both, late_n=len(late),
                cross_with=cross["with"] if both else None, cross_rule=rule if both else None)
     if best_row and res["state"] in ("change", "check"):
         sug = keyword_tables(now, then, best_row["title"], best_row["subtitle"], best_row["keywords"], late=late, **kt_pair)
@@ -1000,7 +1002,14 @@ def pct(g, live=False):
     return f"+{g:.1f}%" if g >= 0 else f"−{-g:.1f}%"
 
 
-def combos_caption(held, sure, sug):
+def open_note(share):
+    """What ◇ means, in the owner's words, by how much of its estimate an open keyword counts for."""
+    return (" ◇ its top 10 holds almost no rated apps: a sign that few people download from this search, "
+            + (f"so it counts at {share:.0%} of its estimate." if share < 1 else
+               "a sign the search may bring fewer taps than estimated."))
+
+
+def combos_caption(held, full, sug):
     return ("This table decides: a title and subtitle share words and space, so they are scored together. Score: fixed "
             "scale from taps a day; every 10 points is twice the taps a day, 100 is about 1,000 or more. Gain vs in use: "
             f"how many percent more (or fewer) taps a day than the listing in use, averaged over the model's assumptions; "
@@ -1008,8 +1017,9 @@ def combos_caption(held, sure, sug):
             "★ in use" + (", → suggested" if sug else "") + "."
             + (" Gain without the ⚠ jumps: the same with those keywords at their earlier popularity; a change counts "
                "only if it reaches the bar both ways." if held else "")
-            + (" Taps a day without ◇: the same estimate if the ◇ keywords brought nothing; an option that leads in both "
-               "columns wins either way." if sure else "") + " Taps a day are the model's estimate, for comparing options, not a forecast.")
+            + (" Taps a day at full estimate: a keyword whose top 10 holds almost no rated apps (◇) has unproven "
+               "demand, so it counts at a tenth; this column counts it in full. A lead that shows "
+               "only there is a bet on unproven demand." if full else "") + " Taps a day are the model's estimate, for comparing options, not a forecast.")
 
 
 def render(res, now):
@@ -1022,7 +1032,8 @@ def render(res, now):
     kw = lambda r: r["phrase"] + (" ⚠" if r.get("late") else "") + (" ◇" if r.get("open") else "")
     any_open = any(r.get("open") for key in ("covered", "title_c", "sub_c", "missed") for r in R[key]) or \
         any(r.get("open") for r in (sug or {}).get("covered", []))
-    sure_col = any_open and all(c.get("taps_sure") is not None for c in R["combos"])
+    # Shown when a ◇ keyword changes any combination's taps (it may be too small to appear in the keyword tables).
+    full_col = R.get("open_value", 1.0) < 1 and any(c.get("taps_full") not in (None, c["taps"]) for c in R["combos"])
     cov_head = ["| Keyword | Where | Popularity | Difficulty | Fit | Our rank | Taps a day | Our score |", "|---|---|---|---|---|---|---|---|"]
     cov_row = lambda r: (f"| {kw(r)} | {WHERE[r['where']]} | {r['pop']} | {r['diff']} | {FIT[r['fit']]} | {rank(r)} | "
                          f"{r['taps']:g} | {r['score']} |")
@@ -1052,8 +1063,7 @@ def render(res, now):
                  "half this listing alone, half what it adds to the other.")) if R.get("cross_with") else "")
           + (f" ⚠ jumped from near zero since {res['data_then']}: probably measured late then, so don't rely on it "
              "until it is re-measured." if R["late_n"] else "")
-          + (" ◇ its top 10 holds almost no rated apps: easy to rank, but a sign the search may bring fewer taps than "
-             "estimated." if any_open else ""), ""]
+          + (open_note(R.get("open_value", 1.0)) if any_open else ""), ""]
     if sug:
         L += ["## Keywords the suggested listing covers", ""] + cov_head
         L += [cov_row(r) for r in sug["covered"]] + [""]
@@ -1071,12 +1081,12 @@ def render(res, now):
               for r in R["missed"]]
         L += [""]
     L += ["## Best combinations", "", "| | Title | Subtitle | Score | Taps a day | Gain vs in use |"
-          + (" Gain without the ⚠ jumps |" if held else "") + (" Taps a day without ◇ |" if sure_col else "") + " Note |",
-          "|---|---|---|---|---|---|" + ("---|" if held else "") + ("---|" if sure_col else "") + "---|"]
+          + (" Gain without the ⚠ jumps |" if held else "") + (" Taps a day at full estimate |" if full_col else "") + " Note |",
+          "|---|---|---|---|---|---|" + ("---|" if held else "") + ("---|" if full_col else "") + "---|"]
     L += [f"| {'★' if c['live'] else '→' if c['suggested'] else ''} | {c['title']} | {c['subtitle']} | {c['score']} | {c['taps']} | "
           f"{pct(c['gain'], c['live'])} |" + (f" {pct(c['gain_held'], c['live'])} |" if held else "")
-          + (f" {c['taps_sure']} |" if sure_col else "") + f" {c['note']} |" for c in R["combos"]]
-    L += ["", combos_caption(held, sure_col, sug), "", "---", ""]
+          + (f" {c.get('taps_full', '')} |" if full_col else "") + f" {c['note']} |" for c in R["combos"]]
+    L += ["", combos_caption(held, full_col, sug), "", "---", ""]
     return "\n".join(L) + render_details(res, now)
 
 

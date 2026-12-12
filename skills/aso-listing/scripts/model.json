@@ -1,23 +1,27 @@
 {
- "_sources": "traffic: SplitMetrics x Phiture 2019 regression on 30,805 US Search Ads terms (impressions/day = a*exp(b*pop)). tap_share: SplitMetrics 2018 search tap-share by rank. field_weight: ASSUMPTION (no published numbers; ordering title>subtitle>keyword field is consensus) - the score averages over four weight sets (ALT_WEIGHTS in aso_engine.py), and each scorecard shows the ranking under each.",
+ "_sources": "traffic: SplitMetrics x Phiture 2019 regression on 30,805 US Search Ads terms (impressions/day = a*exp(b*pop)); fitted to the highest impressions seen at each popularity, so it is a ceiling, not a typical term. tap_share: what apps predicted at each rank by the reach rule really earn, measured 2026-12-12 on 675 cached top 10s in 11 storefronts (9,755 app x phrase pairs, each app's real rank read on the SplitMetrics 2018 tap-share-by-rank curve): 6.5% predicted #1-#3, 3.5% #4-#5, 1.4% #6-#10; an upper bound for a new app. open_keyword: the top 10's median app holds under max_median_ratings ratings, whatever rank we would reach; counted at `value` of its estimate (JUDGEMENT, cautious end of a 10%-50% range: apps ranking for such phrases show 6%-15% of the modelled traffic). field_weight: ASSUMPTION (no published numbers; ordering title>subtitle>keyword field is consensus) - the score averages over four weight sets (ALT_WEIGHTS in aso_engine.py), and each scorecard shows the ranking under each.",
  "traffic": {
   "a": 254.4443,
   "b": 0.0615,
   "floor": 5
  },
  "tap_share_by_rank": [
-  0.284,
-  0.062,
-  0.027,
+  0.065,
+  0.065,
+  0.065,
+  0.035,
+  0.035,
   0.014,
-  0.013,
-  0.012,
-  0.011,
-  0.011,
-  0.01,
-  0.01
+  0.014,
+  0.014,
+  0.014,
+  0.014
  ],
  "tap_share_beyond": 0.002,
+ "open_keyword": {
+  "max_median_ratings": 100,
+  "value": 0.1
+ },
  "field_weight": {
   "title": 1.0,
   "subtitle": 0.6,

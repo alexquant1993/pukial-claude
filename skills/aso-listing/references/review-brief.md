@@ -12,7 +12,8 @@ reviewers (e.g. 8 for 12 listings: one per language, the English stores together
 <App> is <one line from the app profile>. Read `<workspace>/app-profile.md` first: it is the
 relevance yardstick. The engine is `<skill>/scripts/` (`aso_engine.py`, `crosslisting.py`); the
 method is `<skill>/references/method.md`. Taps a day = searches(popularity) × tap share at the
-reachable rank × relevance × field weight. An option is judged against the current pick by its gain:
+reachable rank × relevance × field weight (an open keyword, whose top 10 holds almost no rated apps,
+counts at 10%). An option is judged against the current pick by its gain:
 percent more taps a day, averaged over 12 scenarios; a change needs 10% or more (method.md §4, §6).
 Its score is a fixed scale from taps a day (every 10 points is twice the taps).
 

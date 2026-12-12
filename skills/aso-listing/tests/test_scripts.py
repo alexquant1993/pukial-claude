@@ -376,13 +376,106 @@ def test_a_second_listing_in_a_store_is_scored_by_what_it_adds(ws):
     assert all(r["why"] == "other" for r in R["missed"] if r["phrase"] in ("watering reminder", "plant journal"))
 
 
-def test_open_keyword_needs_an_easy_rank_and_a_top_10_with_few_ratings():
-    sys.path.insert(0, str(SCRIPTS))
-    import recheck
-    thin = [{"ratingCount": n} for n in (79, 42, 4, 1, 0, 0, 0, 0, 0, None)]
-    busy = [{"ratingCount": n} for n in (140000, 52000, 15000, 9000, 2500, 700, 300, 120, 90, 40)]
-    assert recheck.is_open(thin, 1) and not recheck.is_open(thin, 4)
-    assert not recheck.is_open(busy, 1)
+THIN = [{"ratingCount": n} for n in (79, 42, 4, 1, 0, 0, 0, 0, 0, None)]
+BUSY = [{"ratingCount": n} for n in (140000, 52000, 15000, 9000, 2500, 700, 300, 120, 90, 40)]
+
+
+def bundled_model():
+    return E.load_model(str(SCRIPTS / "model.json"))
+
+
+def test_open_keyword_is_a_top_10_with_few_ratings_at_any_rank():
+    bundled_model()
+    assert E.is_open(THIN) and not E.is_open(BUSY)
+    mixed = [{"ratingCount": n} for n in (900, 4000, 20, 5000, 12000, 1, 3, 2, 0, 2)]  # a few large apps, the rest tiny
+    assert E.is_open(mixed)
+    share, rank = E.reach(mixed, 300)
+    assert rank == 5 and share == pytest.approx(0.1 * E.tap_share(5))  # #5 behind the large apps: still unproven
+
+
+def test_tap_share_is_the_calibrated_curve_with_no_jackpot_at_rank_1():
+    """What apps predicted at a rank really earn (backtest, model.json _sources): flat over the top 3, never rising."""
+    bundled_model()
+    shares = [E.tap_share(r) for r in range(1, 12)]
+    assert shares[0] == shares[1] == shares[2] == 0.065 and shares[3] == 0.035 and shares[9] == 0.014 and shares[10] == 0.002
+    assert shares == sorted(shares, reverse=True)
+
+
+def test_an_open_keyword_counts_at_a_tenth_of_its_tap_share():
+    bundled_model()
+    assert E.open_value() == 0.1
+    share, rank = E.reach(THIN, 300)
+    assert rank == 1 and share == pytest.approx(0.1 * E.tap_share(1))
+    assert E.reach(THIN, 2) == (pytest.approx(0.1 * E.tap_share(4)), 4)  # lower in the same top 10: reduced too
+    assert E.reach(BUSY, 10 ** 6) == (E.tap_share(1), 1)  # #1 among heavily rated apps: demand is proven
+    with E.open_value_as(1.0):                            # the full estimate, and back
+        assert E.reach(THIN, 300)[0] == E.tap_share(1)
+    assert E.open_value() == 0.1
+
+
+def test_a_model_without_open_keyword_counts_open_keywords_in_full():
+    """A workspace model.json frozen before the rule keeps its old scores."""
+    bundled_model()
+    saved = E.MODEL.pop("open_keyword")
+    try:
+        assert E.open_value() == 1.0 and E.is_open(THIN)
+        assert E.reach(THIN, 300)[0] == E.tap_share(1)
+        with E.open_value_as(0.0):
+            assert E.reach(THIN, 300)[0] == 0
+        assert E.open_value() == 1.0
+    finally:
+        E.MODEL["open_keyword"] = saved
+
+
+def thin_top_10(ws, phrase):
+    """Rewrite one phrase's cached top 10 as apps with almost no ratings."""
+    rows = [{"appStoreId": str(2000 + i), "name": f"Tiny {i}", "subtitle": "", "ratingCount": n}
+            for i, n in enumerate((79, 42, 4, 1, 0, 0, 0, 0, 0, 0))]
+    (ws / "cache" / "us" / "serp" / E.serp_file(phrase)).write_text(json.dumps(rows))
+
+
+def test_open_keywords_count_reduced_with_the_full_estimate_beside(ws):
+    thin_top_10(ws, "plant journal")
+    run("recheck.py", ws / "en-US.json", "--offline", "--out", ws / "out", "--horizons", "now=300",
+        "--set", "mine|Plant Journal - Leafkeep|Watering Reminder|light,meter,log")
+    d = json.loads((ws / "out" / "recheck_us_en-US.json").read_text())
+    R = d["report"]
+    assert R["open_value"] == 0.1
+    mine = next(c for c in R["combos"] if c["label"] == "mine")
+    live = next(c for c in R["combos"] if c["live"])
+    assert mine["taps_sure"] <= mine["taps"] < mine["taps_full"]  # ◇ in its title: counted, but at a tenth
+    assert all(c["taps_sure"] <= c["taps"] <= c["taps_full"] for c in R["combos"])
+    m = market(ws)
+    m.m["horizon_ratings"] = 300
+    full = m.phrase_value("plant journal", 300)[0] / 0.1          # relevance M, in the title
+    assert mine["taps_full"] - mine["taps_sure"] == pytest.approx(full, abs=1.5)
+    md = (ws / "out" / "recheck_us_en-US.md").read_text()
+    assert "plant journal ◇" in md and "Taps a day at full estimate" in md and "counts at 10% of its estimate" in md
+    assert "Taps a day without ◇" not in md
+    assert live["taps_full"] >= live["taps"]
+
+
+def test_open_keywords_are_split_for_a_listing_scored_with_another(ws):
+    """Paired scoring (the store also searches another listing) reduces open keywords and shows the full estimate too."""
+    thin_top_10(ws, "plant journal")
+    L = json.loads((ws / "listings.json").read_text())
+    L["listings"]["es-MX"].update(title="Plant Journal - Leafkeep", subtitle="Riego", keywords="planta", cross={
+        "with": "en-US", "market_file": "en-US.json", "role": "secondary", "rule": "B", "tags": {"plant journal": "H"}})
+    (ws / "listings.json").write_text(json.dumps(L))
+    run("recheck.py", ws / "es-MX.json", "--locale", "es-MX", "--offline", "--no-search", "--out", ws / "out",
+        "--horizons", "now=300")
+    R = json.loads((ws / "out" / "recheck_us_es-MX.json").read_text())["report"]
+    live = next(c for c in R["combos"] if c["live"])
+    assert R["both_listings"] and live["taps_sure"] <= live["taps"] < live["taps_full"]
+    assert any(r["open"] and r["phrase"] == "plant journal" for r in R["covered"])
+    assert "Taps a day at full estimate" in (ws / "out" / "recheck_us_es-MX.md").read_text()
+
+
+def test_without_open_keywords_the_report_has_no_full_estimate_column(ws):
+    run("recheck.py", ws / "en-US.json", "--offline", "--out", ws / "out")
+    d = json.loads((ws / "out" / "recheck_us_en-US.json").read_text())
+    assert all(c["taps_full"] == c["taps"] == c["taps_sure"] for c in d["report"]["combos"])
+    assert "Taps a day at full estimate" not in (ws / "out" / "recheck_us_en-US.md").read_text()
 
 
 def test_combinations_show_read_sets_and_at_most_two_optimizer_sets_per_title(ws):
@@ -393,7 +486,7 @@ def test_combinations_show_read_sets_and_at_most_two_optimizer_sets_per_title(ws
     assert {"live", "mine"} <= {c["label"] for c in combos} and len(combos) <= 12
     unread = [c["title"] for c in combos if c["note"].startswith("Made by the optimizer") and not c["suggested"]]
     assert all(unread.count(t) <= 2 for t in unread)
-    assert all(c["taps_sure"] is not None and c["taps_sure"] <= c["taps"] for c in combos)
+    assert all(c["taps_sure"] <= c["taps"] <= c["taps_full"] for c in combos)
 
 
 # ----------------------------------------------------------------------------- fixed score, the 10% rule, one report per date

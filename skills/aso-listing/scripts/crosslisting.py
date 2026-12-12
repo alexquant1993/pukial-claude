@@ -66,7 +66,7 @@ class Pair:
 
     # -- scoring (exact: the same where() matching as the engine) -------------------------
     def pv(self, p, r):
-        k = (p, r)
+        k = (p, r, E.open_value())
         if k not in self.cache:
             pop = self.P.pops.get(p, [5])[0]
             share, rank = E.reach(self.P.astro.serp(p), r)
