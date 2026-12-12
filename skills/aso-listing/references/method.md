@@ -48,7 +48,8 @@ that country vs the US). The primary horizon (single-number scores) is 6 months.
 
 ## 3. Where a phrase matches
 
-- **Title** or **subtitle**: every word of the phrase appears in that field, in order.
+- **Title** or **subtitle**: the phrase's words sit next to each other in that field, in order
+  ("plant app" is not in the title "Plant Care App": it counts as assembled).
 - **Assembled (cross)**: every word appears somewhere across title, subtitle, keyword field and the
   category name (Apple indexes the primary category). Stop words in a phrase must be visible in the
   title or subtitle: Apple drops them from the keyword field.
@@ -132,7 +133,8 @@ data alone: the gain vs the listing in use against the 10% bar, the native-speak
 open-keyword warning (below) and the runners-up the owner already passed over (their recorded gain is
 the owner's decision, not a data comparison). It opens no earlier snapshot. The only look back it
 makes is whether today's cache *is* the data the listing was decided on (`data_refresh_ids` /
-`data_date` against the cache marker): then it is a keep, because the owner chose with these numbers.
+`data_date` against the cache marker, and the recorded `data_fingerprint` of tags and popularity when the
+entry has one): then it is a keep, because the owner chose with these numbers.
 A refresh still in progress (top 10s incomplete) is noted in both modes.
 
 - **Open keywords (◇).** A top 10 of apps with 0 to 80 ratings is evidence that the search sends few

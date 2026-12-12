@@ -67,7 +67,7 @@ kbd{font:inherit;font-weight:600}
 <section class="band alt" id="allband"><div class="wrap">
 <h2>All markets</h2>
 <div class="scroll"><table class="stack" id="all"><thead><tr><th>Market</th><th>Verdict</th><th>Title</th><th>Subtitle</th><th>Score</th><th>Taps a day</th><th>Data</th></tr></thead><tbody id="allrows"></tbody></table></div>
-<p class="cap">Score: fixed scale from taps a day; every 10 points is twice the taps a day, 100 is about 1,000 or more. Pick a row to open that market.</p>
+<p class="cap">Score: fixed scale from taps a day; every 10 points is twice the taps a day, 100 is about 1,000 or more.<span id="allwith"> “with” a listing: the store also searches that listing, and the figure counts both.</span> Pick a row to open that market.</p>
 </div></section>
 
 <section class="band"><div class="wrap">
@@ -154,7 +154,7 @@ const show=i=>{
  const full=(R.open_value??1)<1&&R.combos.some(c=>c.taps_full!=null&&c.taps_full!==c.taps);
  $('althead').innerHTML='<tr><th></th><th>Title</th><th>Subtitle</th><th>Score</th><th>Taps a day</th><th>Gain vs in use</th>'+(held?'<th>Gain without the ⚠ jumps</th>':'')+(full?'<th>Taps a day at full estimate</th>':'')+'<th>Note</th></tr>';
  $('alts').innerHTML=R.combos.map(c=>`<tr><td class="star">${c.live?'★ in use':c.suggested?'→ suggested':''}</td><td>${esc(c.title)}</td><td>${esc(c.subtitle)}</td><td>${esc(c.score??'')}</td><td>${esc(c.taps)}</td><td>${esc(gain(c.gain,c.live))}</td>${held?`<td>${esc(gain(c.gain_held,c.live))}</td>`:''}${full?`<td>${esc(c.taps_full??'')}</td>`:''}<td>${esc(c.note)}</td></tr>`).join('');
- $('altcap').textContent='This table decides: a title and subtitle share words and space, so they are scored together. Score: fixed scale from taps a day; every 10 points is twice the taps a day, 100 is about 1,000 or more. Gain vs in use: how many percent more (or fewer) taps a day than the listing in use, averaged over the model\'s assumptions; a change needs 10% or more, and anything less stays with the listing in use.'+(held?' Gain without the ⚠ jumps: the same with those keywords at their earlier popularity; a change counts only if it reaches the bar both ways.':'')+(full?' Taps a day at full estimate: a keyword whose top 10 holds almost no rated apps (◇) has unproven demand, so it counts at a tenth; this column counts it in full. A lead that shows only there is a bet on unproven demand.':'');
+ $('altcap').textContent='This table decides: a title and subtitle share words and space, so they are scored together. Score: fixed scale from taps a day; every 10 points is twice the taps a day, 100 is about 1,000 or more. Gain vs in use: how many percent more (or fewer) taps a day than the listing in use, averaged over the model\'s assumptions; a change needs 10% or more, and anything less stays with the listing in use.'+(held?' Gain without the ⚠ jumps: the same with those keywords at their earlier popularity; a change counts only if it reaches the bar both ways.':'')+(full?' Taps a day at full estimate: a keyword whose top 10 holds almost no rated apps (◇) has unproven demand, so it counts at '+Math.round(R.open_value*100)+'% of its estimate; this column counts it in full. A lead that shows only there is a bet on unproven demand.':'');
  $('foot').textContent=`${d.market}: data from Astro, ${d.data_now}. Report of ${d.date}. Ranks and taps are the model's estimates, good for comparing options, not forecasts.${d.launched?'':' Before launch: ranks are estimated.'}`;
  for(const b of $('mk').children)b.setAttribute('aria-pressed',b.dataset.i==i);
 };
@@ -164,7 +164,9 @@ $('sub').textContent=`${D.listings.length} market${D.listings.length>1?'s':''}: 
 $('mk').innerHTML=D.listings.map((d,i)=>`<button type="button" id="m-${i}" data-i="${i}">${esc(d.market)}</button>`).join('');
 $('mk').addEventListener('click',e=>{const b=e.target.closest('button');if(b)show(+b.dataset.i)});
 $('allband').hidden=D.listings.length<2;
-$('allrows').innerHTML=D.listings.map((d,i)=>`<tr tabindex="0" data-i="${i}"><td><strong>${esc(d.market)}</strong></td><td><span class="pill ${d.state}">${verdict[d.state]}</span></td><td>${esc(d.live.title)}</td><td>${esc(d.live.subtitle)}</td><td>${esc(d.report.score??'')}</td><td>${esc(d.report.taps)}</td><td>${esc(d.data_now)}</td></tr>`).join('');
+const withOther=d=>d.report.cross_with?` (with ${esc(d.report.cross_with)})`:'';
+$('allwith').hidden=!D.listings.some(d=>d.report.cross_with);
+$('allrows').innerHTML=D.listings.map((d,i)=>`<tr tabindex="0" data-i="${i}"><td><strong>${esc(d.market)}</strong></td><td><span class="pill ${d.state}">${verdict[d.state]}</span></td><td>${esc(d.live.title)}</td><td>${esc(d.live.subtitle)}</td><td>${esc(d.report.score??'')}${withOther(d)}</td><td>${esc(d.report.taps)}${withOther(d)}</td><td>${esc(d.data_now)}</td></tr>`).join('');
 const pick=e=>{const r=e.target.closest('tr[data-i]');if(r&&(e.type==='click'||e.key==='Enter')){show(+r.dataset.i);$('verdict').scrollIntoView({block:'start'})}};
 $('allrows').addEventListener('click',pick);$('allrows').addEventListener('keydown',pick);
 show(0);

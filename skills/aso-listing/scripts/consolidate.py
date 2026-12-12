@@ -78,7 +78,7 @@ def main():
             continue
         try:
             run(p, a)
-        except e.CacheMiss as x:
+        except (e.CacheMiss, e.NoTargets) as x:
             sys.exit(str(x))
 
 

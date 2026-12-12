@@ -26,8 +26,8 @@ ASSETS = os.path.join(os.path.dirname(HERE), "assets")
 sys.path.insert(0, HERE)
 import aso_engine as E  # noqa: E402
 
-DECISION_FIELDS = ("title", "subtitle", "keywords", "decided", "data_date", "data_refresh_ids", "scores_at_decision",
-                   "alternatives")
+DECISION_FIELDS = ("title", "subtitle", "keywords", "decided", "data_date", "data_refresh_ids", "data_fingerprint",
+                   "scores_at_decision", "alternatives")
 
 
 def lpath(ws):
@@ -166,13 +166,14 @@ def cmd_import(a):
         after = dict(before, title=r["title"], subtitle=r["subtitle"], keywords=kw)
         changed = bool(before) and any(before.get(k) != after[k] for k in ("title", "subtitle", "keywords"))
         if changed:  # another text was never decided: its decision record must not carry over
-            for k in ("decided", "data_date", "data_refresh_ids", "scores_at_decision", "alternatives"):
+            for k in ("decided", "data_date", "data_refresh_ids", "data_fingerprint", "scores_at_decision", "alternatives"):
                 after.pop(k, None)
         if a.decided:
             after["decided"] = a.decided
         if a.data_date:
             after["data_date"] = a.data_date
             after.pop("data_refresh_ids", None)  # a date given by hand replaces any recorded refresh id
+            after.pop("data_fingerprint", None)  # and the fingerprint of the data that id named
         issues, mf, store = lint_entry(ws, loc, after)
         if mf and not after.get("market_files"):  # the refresh rechecks a listing through its market file
             after["market_files"] = [mf]
@@ -300,6 +301,11 @@ def cmd_adopt(a):
         after["data_refresh_ids"] = dict(e.get("data_refresh_ids") or {}, **{rep["store"]: ref["id"]})
     else:
         after.pop("data_refresh_ids", None)  # the data has no refresh id (a cache from before the skill)
+    # What the report scored (tags, popularity, difficulty): the refresh id alone survives `measure --repop` and a retag.
+    if rep.get("data_fingerprint"):
+        after["data_fingerprint"] = rep["data_fingerprint"]
+    else:
+        after.pop("data_fingerprint", None)  # a report from before the fingerprint: the id or date decides alone
     if a.pick != "live" and rep.get("verdict_safe", rep["verdict"]) != "CHANGE":
         print(f"! The report's safe verdict is {rep.get('verdict_safe', rep['verdict'])}: adopting {a.pick} is the "
               "owner's call against it. Record why in notes.")

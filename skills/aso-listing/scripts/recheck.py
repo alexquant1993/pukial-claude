@@ -21,7 +21,7 @@ and the scale check, which holds keywords that jumped from near zero at their ol
 unless a set reaches the bar both ways.
 Writes <workspace>/rechecks/<today>/recheck_<store>_<locale>.md/.json (or --out).
 """
-import argparse, copy, datetime, glob, json, os, statistics, sys
+import argparse, copy, datetime, glob, hashlib, json, os, statistics, sys
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -74,6 +74,23 @@ def recorded_snapshot(ws, mk, entry, since_last=False):
         if m.get(k) and os.path.isdir(os.path.join(ws, m[k])):
             return os.path.join(ws, m[k]), m, how
     return None, m, None
+
+
+def data_fingerprint(now, pair=None):
+    """Short hash of what the verdict stands on: every tagged phrase of the market file (folded) with its tag and its
+    popularity and difficulty in the current cache, and for a paired listing the pair's tags the same way.
+    listings.py adopt records it with the decision; the refresh id alone doesn't change after `measure --repop`,
+    a retag or new phrases."""
+    row = lambda p, r, pops: [p, r] + list(pops.get(p, [None, None])[:2])
+    rows = [sorted(row(E.fold(p), r, now.pops) for p, r in now.m["relevance"].items())]
+    if pair:
+        rows.append(sorted(row(p, r, pair.P.pops) for p, r in pair.rel.items()))
+    return hashlib.sha256(json.dumps(rows, ensure_ascii=False).encode()).hexdigest()[:16]
+
+
+SAME_DATA = "decided on the current data"  # how recorded_snapshot words it
+DATA_CHANGED = ("the decision's refresh, but its tags or popularity changed since (measure --repop, a retag or new "
+                "phrases): judged as new data")
 
 
 def load_entry(ws, listings_path, locale):
@@ -329,6 +346,11 @@ def kw_diff(live_kw, kw):
     return ", ".join("+" + w for w in added) + ("; " if added and removed else "") + ", ".join("−" + w for w in removed)
 
 
+def kw_words(kw):
+    """The keyword field as its set of words: the order of the words changes nothing in the store."""
+    return frozenset(w.strip().lower() for w in kw.split(",") if w.strip())
+
+
 def same_text(x, live):
     """Only the hidden keyword field differs from the live listing: nothing visible for a native speaker to read."""
     return x["label"] != "live" and (x["title"], x["subtitle"]) == (live["title"], live["subtitle"])
@@ -397,13 +419,14 @@ def scale_check(then, now):
 FEW_SEARCHES = 20  # a left-out keyword below this popularity is "few searches"
 
 
-def taps_with_open(share, mk, pair, r, ph):
+def taps_with_open(share, mk, pair, r, ph, both=True):
     """A set's taps a day at the primary horizon with open keywords (E.is_open, ◇) at `share` of their estimate:
-    1.0 = the full estimate, 0 = without them. `pair` given: the storefront searches both listings."""
+    1.0 = the full estimate, 0 = without them. `pair` given: scored in the pair's view, with the other listing
+    searched too (`both`) or this listing alone on the storefront's tags and horizons (rule A)."""
     tsk = (r["title"], r["subtitle"], r["keywords"])
     with E.open_value_as(share):
         if pair:
-            d = {h: pair.total(tsk, rr, E.MODEL["field_weight"], True) for h, rr in pair.H.items()}
+            d = {h: pair.total(tsk, rr, E.MODEL["field_weight"], both) for h, rr in pair.H.items()}
         else:
             d = {h: mk.score(*tsk, ratings=rr)[0] for h, rr in E.horizons(mk).items()}
     return round(d[ph] if ph in d else next(iter(d.values())))
@@ -499,8 +522,8 @@ def plain_verdict(verdict_measured, sens, best, margin, live_taps, best_taps, sc
     else:
         state = "keep" if verdict_measured == "KEEP" else ("change" if best["vetted"] else "check")
     name = f"{best['title']} / {best['subtitle']}" if best else ""
-    scores = (f"{live_taps:.0f} to {best_taps:.0f}; score {E.fixed_score(round(live_taps))} to "
-              f"{E.fixed_score(round(best_taps))}") if best else ""
+    scores = (f"{live_taps:.0f} to {best_taps:.0f}; score {E.fixed_score(live_taps)} to "
+              f"{E.fixed_score(best_taps)}") if best else ""
     if state == "keep":
         need = best.get("needs", RULE_GAIN_PCT) if best else RULE_GAIN_PCT
         if not best:
@@ -622,8 +645,9 @@ def main():
         vetted = {x["label"] for x in sets}
         # A recorded lead belongs to the visible text the owner turned down, so it is matched by title +
         # subtitle: an optimizer set with the same visible text and another keyword field inherits it.
-        # With the live title and subtitle, only the keyword field tells sets apart: those match on all three fields.
-        text = lambda x: (x["title"], x["subtitle"]) + ((x["keywords"],) if same_text(dict(x, label=""), live) else ())
+        # With the live title and subtitle, only the keyword field tells sets apart: those match on its words too
+        # (as a set: the same words in another order are the same option).
+        text = lambda x: (x["title"], x["subtitle"]) + ((kw_words(x["keywords"]),) if same_text(dict(x, label=""), live) else ())
         held_text = {text(x): x["gain_at_decision_pct"] for x in alts if x.get("gain_at_decision_pct") is not None}
         # margin_at_decision was recorded in relative points (the old rule): it can't be turned into a gain, so it is
         # ignored (plain 10% bar) and listed in the details for re-recording with listings.py adopt.
@@ -677,6 +701,12 @@ def main():
         vetted |= {x["label"] for x in sets if (x["title"], x["subtitle"]) in notes}
         # Same title and subtitle as the live listing: only the hidden keyword field differs, nothing to read.
         vetted |= {x["label"] for x in sets if same_text(x, live)}
+
+        # The cache can carry the decision's refresh id or date and still hold other numbers (measure --repop, a
+        # retag, new phrases): an entry adopted with a fingerprint is on its decision's data only if that matches too.
+        fingerprint = data_fingerprint(now, pair_now)
+        if (snap_how or "").startswith(SAME_DATA) and entry.get("data_fingerprint") not in (None, fingerprint):
+            snap_how = DATA_CHANGED
 
         eng_now = engine_scores(now, sets)
         pr_now = pair_scores(pair_now, sets, rule) if pair_now else None
@@ -747,6 +777,8 @@ def main():
                          serp_moves=serp_moves(then, now, focus, r0))
     except E.CacheMiss as e:
         sys.exit(str(e) + "\nRefresh first with Astro open: aso_engine.py serp <market> --fresh --app-id <id>")
+    except E.NoTargets as e:
+        sys.exit(str(e))
 
     try:
         context = dict(launched=E.is_launched(now), horizons_source=now.m.get("horizons_source"),
@@ -768,7 +800,7 @@ def main():
                rule_gain_pct=RULE_GAIN_PCT, scenarios=len(tot_now["live"]),
                best=best["label"] if best else None, live=live, at_decision=entry.get("scores_at_decision"),
                held_back=held_back, not_comparable=D["not_comparable"], old_scale_alternatives=old_scale,
-               overridden=now.overridden, refresh=marker, snapshot_how=snap_how,
+               overridden=now.overridden, refresh=marker, snapshot_how=snap_how, data_fingerprint=fingerprint,
                scale=scale, sensitivity=sens,
                history_unrecorded=(compare and not snap and os.path.isdir(os.path.join(ws, "history"))), drift=drift,
                compare=compare, sets=[])
@@ -791,9 +823,9 @@ def main():
                        taps_B_now=pn["horizon_taps_B"], added_now=pn["added"],
                        robust_now=round(pn["A"]), robust_then=round(pt["A"]) if pt else None, B_then=round(pt["B"], 1) if pt else None,
                        taps_then=pt["horizon_taps_A"] if pt else None, taps_B_then=pt["horizon_taps_B"] if pt else None)
-        row["score_now"] = E.fixed_score(round(taps_of(row)))
+        row["score_now"] = E.fixed_score(taps_of(row))  # the unrounded taps, as the scorecard scores them
         then_taps = taps_of(row, "then") if row.get("taps_then") is not None else None
-        row["score_then"] = E.fixed_score(round(then_taps)) if then_taps is not None else None
+        row["score_then"] = E.fixed_score(then_taps) if then_taps is not None else None
         res["sets"].append(row)
     # The live set first, then eligible options by gain, then the not comparable, then sets that break a store rule.
     order = lambda r: (r["label"] != "live", bool(r["lint"]) and r["label"] != "live", r["gain_pct"] is None, -(r["gain_pct"] or 0))
@@ -802,7 +834,7 @@ def main():
     # The owner's report: plain verdict, the keyword tables for the live set, and the combinations.
     live_row = next(r for r in res["sets"] if r["label"] == "live")
     best_row = next((r for r in res["sets"] if r["label"] == res["best"]), None)
-    same_data = bool(entry.get("decided")) and (snap_how or "").startswith("decided on the current data")
+    same_data = bool(entry.get("decided")) and (snap_how or "").startswith(SAME_DATA)
     if same_data:  # the owner chose with these numbers: every verdict field says keep, the measured one stays as computed
         res.update(verdict="KEEP", verdict_safe="KEEP", same_data=entry["decided"])
     res["state"], res["headline"], res["next_step"] = plain_verdict(
@@ -823,9 +855,10 @@ def main():
             per_title[r["title"]] = per_title.get(r["title"], 0) + 1
     # Open keywords (◇) count at E.open_value() of their estimate. Beside it: the same taps at the full estimate,
     # and (for the headline's warning) without them.
-    open_pair = pair_now if both else None
-    sure = lambda r: taps_with_open(0.0, now, open_pair, r, ph)
-    full = lambda r: taps_with_open(1.0, now, open_pair, r, ph)
+    # A paired listing is read in the pair's view whatever its rule: under rule A alone, on the storefront's tags.
+    open_pair = pair_now if pr_now else None
+    sure = lambda r: taps_with_open(0.0, now, open_pair, r, ph, both)
+    full = lambda r: taps_with_open(1.0, now, open_pair, r, ph, both)
     combos = []
     for r in sorted(keep[:12], key=by_gain):
         if same_text(r, live):
@@ -837,18 +870,18 @@ def main():
             note = (note + ". " if note else "") + "Not comparable: the listing in use earns no taps from search"
         taps = round(taps_of(r))
         combos.append(dict(label=r["label"], title=r["title"], subtitle=r["subtitle"], keywords=r["keywords"],
-                           score=E.fixed_score(taps), taps=taps, gain=r["gain_pct"], live=r["label"] == "live",
+                           score=r["score_now"], taps=taps, gain=r["gain_pct"], live=r["label"] == "live",
                            suggested=res["state"] in ("change", "check") and r["label"] == res["best"], note=note,
                            gain_held=r.get("gain_held_pct") if gain_held is not None else None, taps_sure=sure(r),
                            taps_full=full(r)))
     if not any(c["live"] for c in combos):
         taps = round(taps_of(live_row))
         combos.insert(0, dict(label="live", title=live["title"], subtitle=live["subtitle"], keywords=live["keywords"],
-                              score=E.fixed_score(taps), taps=taps, gain=0.0, live=True, suggested=False, note="",
+                              score=live_row["score_now"], taps=taps, gain=0.0, live=True, suggested=False, note="",
                               gain_held=0.0 if gain_held is not None else None, taps_sure=sure(live_row),
                               taps_full=full(live_row)))
     late = set(scale["jumped"]) if scale else set()
-    kt_pair = dict(pair=pair_now, rule=rule) if both else {}
+    kt_pair = dict(pair=pair_now, rule=rule) if pr_now else {}
     sug_c = next((c for c in combos if c["suggested"]), None)
     live_c = next(c for c in combos if c["live"])
     if sug_c and sug_c["taps"] > live_c["taps"]:
@@ -857,12 +890,12 @@ def main():
             res["headline"] += (f" {share:.0%} of its gain comes from keywords whose top 10 holds almost no rated apps "
                                 "(◇): their demand is unproven.")
     rep = keyword_tables(now, then, live["title"], live["subtitle"], live["keywords"], context["real_ranks"], late, **kt_pair)
-    rep.update(combos=combos, open_value=E.open_value(), taps=round(taps_of(live_row)), score=E.fixed_score(round(taps_of(live_row))), both_listings=both, late_n=len(late),
+    rep.update(combos=combos, open_value=E.open_value(), taps=round(taps_of(live_row)), score=live_row["score_now"], both_listings=both, late_n=len(late),
                cross_with=cross["with"] if both else None, cross_rule=rule if both else None)
     if best_row and res["state"] in ("change", "check"):
         sug = keyword_tables(now, then, best_row["title"], best_row["subtitle"], best_row["keywords"], late=late, **kt_pair)
         rep["suggested"] = dict(title=best_row["title"], subtitle=best_row["subtitle"], keywords=best_row["keywords"],
-                                taps=round(taps_of(best_row)), score=E.fixed_score(round(taps_of(best_row))),
+                                taps=round(taps_of(best_row)), score=best_row["score_now"],
                                 gain=best_row["gain_pct"], covered=sug["covered"])
     res.update(app=(L or {}).get("app") or now.m["brand"], brand=now.m["brand"], limits=now.m["limits"], primary_horizon=ph,
                market_file=os.path.relpath(os.path.abspath(a.market), ws), report=rep)
@@ -1009,7 +1042,7 @@ def open_note(share):
                "a sign the search may bring fewer taps than estimated."))
 
 
-def combos_caption(held, full, sug):
+def combos_caption(held, full, sug, share=0.1):
     return ("This table decides: a title and subtitle share words and space, so they are scored together. Score: fixed "
             "scale from taps a day; every 10 points is twice the taps a day, 100 is about 1,000 or more. Gain vs in use: "
             f"how many percent more (or fewer) taps a day than the listing in use, averaged over the model's assumptions; "
@@ -1018,7 +1051,7 @@ def combos_caption(held, full, sug):
             + (" Gain without the ⚠ jumps: the same with those keywords at their earlier popularity; a change counts "
                "only if it reaches the bar both ways." if held else "")
             + (" Taps a day at full estimate: a keyword whose top 10 holds almost no rated apps (◇) has unproven "
-               "demand, so it counts at a tenth; this column counts it in full. A lead that shows "
+               f"demand, so it counts at {share:.0%} of its estimate; this column counts it in full. A lead that shows "
                "only there is a bet on unproven demand." if full else "") + " Taps a day are the model's estimate, for comparing options, not a forecast.")
 
 
@@ -1086,7 +1119,7 @@ def render(res, now):
     L += [f"| {'★' if c['live'] else '→' if c['suggested'] else ''} | {c['title']} | {c['subtitle']} | {c['score']} | {c['taps']} | "
           f"{pct(c['gain'], c['live'])} |" + (f" {pct(c['gain_held'], c['live'])} |" if held else "")
           + (f" {c.get('taps_full', '')} |" if full_col else "") + f" {c['note']} |" for c in R["combos"]]
-    L += ["", combos_caption(held, full_col, sug), "", "---", ""]
+    L += ["", combos_caption(held, full_col, sug, R.get("open_value", 1.0)), "", "---", ""]
     return "\n".join(L) + render_details(res, now)
 
 
@@ -1158,14 +1191,17 @@ def render_details(res, now):
         L += [f"- Current data: measured {now_date} (from {how}{FILE_DATES if how == 'file dates' else ''}).",
               "- This report compares nothing: it stands on today's data alone. `--compare` adds the comparison with the "
               "data the listing was decided on (drift, keywords that jumped from near zero, the verdict with them held)."]
-        if (res.get("snapshot_how") or "").startswith("decided on the current data"):
+        if (res.get("snapshot_how") or "").startswith(SAME_DATA):
             L += [f"- listings.json says this listing was decided on this data ({res['snapshot_how']})."]
+        elif res.get("snapshot_how") == DATA_CHANGED:
+            L += [f"- The cache is {DATA_CHANGED}."]
     elif not d:
         L += [f"- Current data: measured {now_date} (from {how}{FILE_DATES if how == 'file dates' else ''}).",
-              "- **No earlier snapshot** of this store's data, so nothing can be compared and no drift can be measured. "
-              "The live listing was only rescored on the data it was decided with.",
+              "- **No earlier snapshot** of this store's data, so nothing can be compared and no drift can be measured."
+              + (f" The cache is {DATA_CHANGED}." if res.get("snapshot_how") == DATA_CHANGED else
+                 " The live listing was only rescored on the data it was decided with."),
               "- A real recheck needs Astro open and fresh data: `aso_engine.py serp <market> --fresh --app-id <id>`, then this command again."]
-        if (res.get("snapshot_how") or "").startswith("decided on the current data"):
+        if (res.get("snapshot_how") or "").startswith(SAME_DATA):
             L += ["- listings.json says this listing was decided on this data, so there is nothing earlier to compare "
                   f"with yet ({res['snapshot_how']})."]
         if res.get("history_unrecorded"):

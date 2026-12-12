@@ -197,7 +197,9 @@ and is listed in the Details for re-recording with `adopt`. A set with the live 
 
 A listing rechecked on the very data it was decided on is always a Keep ("decided on <date> with this
 same data"): the owner chose with those numbers, so only new data can reopen the choice. This check
-needs no snapshot: it compares the cache marker (or data date) with `data_refresh_ids` / `data_date`.
+needs no snapshot: it compares the cache marker (or data date) with `data_refresh_ids` / `data_date`, and
+the entry's `data_fingerprint` (when `adopt` recorded one) with today's tags and popularity, so a
+`measure --repop` or a retag after the decision gets a real verdict.
 
 The `.md` opens with what the owner reads: the verdict in plain words (Keep · Change suggested ·
 Possible change · Keep for now) and the next step, the listing in use, the keywords it covers
@@ -264,7 +266,7 @@ Rebuild the page (`python3 $S/report.py $W`), publish it and add only what it ca
 After the owner adopts a change, record it in the same step, by script:
 `python3 $S/listings.py adopt $W --report $W/rechecks/<date>/recheck_<store>_<locale>.json --pick <label>
 [--alternatives v1,v2]`, then again with `--write` after the owner's yes. It sets the new title, subtitle
-and keywords; `decided` (today); `data_date` and `data_refresh_ids` from the data the report used (so the
+and keywords; `decided` (today); `data_date`, `data_refresh_ids` and `data_fingerprint` from the data the report used (so the
 next `--compare` measures drift from there, not from the old decision); `scores_at_decision`
 (`{date, score, taps_per_day}`: the pick's fixed score and taps a day per horizon); and `alternatives`
 re-recorded against the new live set, each with `gain_at_decision_pct` = its gain over the pick in

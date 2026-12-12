@@ -57,6 +57,7 @@ pointing at their own scratch folder.
    "decided": "2026-09-28",
    "data_date": "2026-09-28",      // date of the data it was decided on (refreshed.json date, or file date)
    "data_refresh_ids": {"us": "2026-11-12T14:03:22"},  // refreshed.json `id` per store, when the cache has one
+   "data_fingerprint": "9f2c41d07ab3e658",            // hash of the tags and popularity the decision was scored on
    "scores_at_decision": {"date": "…", "score": 76,       // fixed score of the primary-horizon taps
                           "taps_per_day": {"launch": 153, "6 months": 197, "12 months": 337}},
    "alternatives": [{"label": "v1", "title": "…", "subtitle": "…", "keywords": "…",
@@ -75,7 +76,8 @@ valid copy.)
 
 Every recheck stands on its own date's data. By default it reads `listings.json` for the live
 listing, its rule, the runners-up the owner passed over, and whether today's cache is the data the
-listing was decided on (a keep); it opens no earlier snapshot. `recheck.py --compare` (on request)
+listing was decided on (a keep); it opens no earlier snapshot (at most the `refreshed.json` markers under
+`history/`, to find which data the decision was made on, never the data itself). `recheck.py --compare` (on request)
 also compares with the data the listing was decided on, found through the fields below.
 
 Which fields a recheck needs:
@@ -103,6 +105,10 @@ Which fields a recheck needs:
   refreshes follow (two refreshes on one day make `data_date` alone ambiguous). A cache from before
   the skill has no marker: then `data_date` alone. Without either, a `--compare` recheck uses
   the marker's `baseline` (the first snapshot since the decision).
+- `data_fingerprint`: written by `listings.py adopt` from the recheck report, never by hand: a short hash of every
+  tagged phrase with its tag, popularity and difficulty (for a paired listing, the pair's tags too). The refresh id
+  survives `measure --repop`, a retag and new phrases; with a fingerprint the "decided on this same data" keep also
+  needs the hash to match, so those get a real verdict. An entry without it keeps the id-or-date check alone.
 - `scores_at_decision`: `{date, score, taps_per_day}` (plus `taps_per_day_basis` for a listing judged
   with the other listing searched). `score` is the fixed score (every 10 points is twice the taps a
   day) of the primary-horizon taps, so it compares with any later report.
@@ -130,7 +136,8 @@ it without writing anything. What a real recheck there changes, and nothing else
 
 - `--fresh` moves `cache/<store>/` to `history/<data date>/<store>/` and puts a fresh cache (with
   `refreshed.json`) in its place. That is a move inside the workspace, not an edit of the old data.
-- `recheck.py` writes `rechecks/<date>/` (and reads `history/` only with `--compare`).
+- `recheck.py` writes `rechecks/<date>/`. It reads the data in `history/` only with `--compare`; a default run may
+  open the `refreshed.json` markers there to find the decision's data, never the data itself.
 - A new `listings.json`, which such a folder lacks. Build it with `listings.py import` from the table
   of final listings in the app's strategy doc (the doc is the source of truth, not older notes), with
   `--decided` and `--data-date` set to the decision day; record cross-listings with `listings.py

@@ -69,6 +69,10 @@ class CacheMiss(RuntimeError):
     """Offline run needed data the cache does not hold."""
 
 
+class NoTargets(RuntimeError):
+    """Nothing to score: no relevant phrase is above the popularity bar (in a snapshot: none of them has a top 10)."""
+
+
 class AstroToolError(RuntimeError):
     """Astro answered, but with the tool's own error (e.g. "App not found"): retrying won't help."""
 
@@ -138,15 +142,30 @@ def fold(s):
     return "".join(_strip_latin(c) for c in s)
 
 
+EN_NOT_PLURAL = {"news"}  # singulars that only look plural: "news" is not "new"
+
+
+def en_stem(t):
+    """One token for an English singular and its plural (Apple matches them): trackers/tracker, diaries/diary,
+    calories/calorie, taxes/tax, watches/watch, classes/class. A stem, not a word: both forms of expense give
+    "expens". Tokens are only ever compared with each other."""
+    if len(t) <= 3 or t in EN_NOT_PLURAL:
+        return t
+    if t.endswith("ies") and len(t) > 4:
+        return t[:-3] + "y"
+    if t.endswith("s") and not t.endswith("ss"):
+        t = t[:-1]
+    if len(t) > 3 and t.endswith("ie"):
+        return t[:-2] + "y"  # calorie, movie: where their plural lands
+    if len(t) > 3 and t.endswith("e") and t[:-1].endswith(("s", "x", "z", "ch", "sh")):
+        t = t[:-1]  # the e of an -es plural (taxes, watches, classes), and of a singular that has one (expense)
+    return t
+
+
 def tokens(s, lang):
     out = []
     for t in re.findall(r"[\w']+", fold(s)):
-        if lang == "en" and len(t) > 3:  # Apple matches English plurals to the singular
-            if t.endswith("ies"):
-                t = t[:-3] + "y"
-            elif t.endswith("s") and not t.endswith("ss"):
-                t = t[:-1]
-        out.append(t)
+        out.append(en_stem(t) if lang == "en" else t)
     return out
 
 
@@ -375,6 +394,8 @@ class Astro:
                 dest = os.path.join(self.ws, "history", f"{old_date}-{k}", self.store)
                 k += 1
         rel = os.path.relpath(dest, self.ws) if dest else None
+        if os.path.isdir(os.path.join(live, "real")):  # the last real ranks and ratings stay in use until `real` reads new ones
+            shutil.copytree(os.path.join(live, "real"), os.path.join(stage, "real"))
         write_json(os.path.join(stage, "refreshed.json"),
                    {"date": today.isoformat(), "id": datetime.datetime.now().isoformat(timespec="seconds"),
                     "status": "refreshing", "previous_data_date": old_date,
@@ -725,6 +746,14 @@ class Market:
 
     def ideal(self, ratings=None):
         ratings = self.m["horizon_ratings"] if ratings is None else ratings
+        if not self.targets():  # every score is a share of this total
+            bar = self.m.get("min_popularity", MODEL["min_popularity"])
+            if self.astro.allow_missing and self.not_in_snapshot:
+                raise NoTargets(f"{self.astro.dir} holds no top 10 for any of today's target phrases, so it can't be "
+                                "compared: pass another --snapshot, or run without --compare.")
+            raise NoTargets(f"{self.m['store']}: no target phrase in {os.path.basename(self.path)}: no phrase tagged H, M "
+                            f"or L reads above popularity {bar} in {self.astro.dir}. Astro measures new phrases late: "
+                            "let it update and run `measure --repop`, or check the tags.")
         return sum(self.phrase_value(p, ratings)[0] for p in self.targets())
 
 
@@ -754,8 +783,8 @@ def lint(mkt, title, subtitle, kw):
         issues.append(f"keyword field repeats title/subtitle words: {dup}")
     twins = [f"{x}/{y}" for i, x in enumerate(words) for y in words[i + 1:]
              if fold(x) == fold(y) or (lang == "en" and tokens(x, lang) == tokens(y, lang))]
-    if lang == "en":  # -es plurals the tokenizer doesn't fold (tax/taxes, class/classes)
-        twins += [f"{x}/{y}" for x, y in plural_pairs(words) if f"{x}/{y}" not in twins]
+    if lang == "en":  # s/es pairs the folding leaves apart (tomato/tomatoes); never a singular like "news"
+        twins += [f"{x}/{y}" for x, y in plural_pairs(words, lang) if f"{x}/{y}" not in twins]
     if twins:
         issues.append(f"keyword field repeats a word{' or its English plural' if lang == 'en' else ''}: {twins}")
     stop = [w for w in words if fold(w) in set(mkt["stopwords"])]
@@ -777,12 +806,15 @@ def lint(mkt, title, subtitle, kw):
     return issues
 
 
-def plural_pairs(words):
-    """Pairs that differ only by an s/es ending (diario/diarios, goal/goals)."""
+def plural_pairs(words, lang=None):
+    """Pairs that differ only by an s/es ending (diario/diarios, goal/goals). In English a singular that only
+    looks plural is no twin (new/news), as in en_stem."""
     out = []
     for i, x in enumerate(words):
         for y in words[i + 1:]:
             fx, fy = fold(x), fold(y)
+            if lang == "en" and {fx, fy} & EN_NOT_PLURAL:
+                continue
             if fx != fy and (fy in (fx + "s", fx + "es") or fx in (fy + "s", fy + "es")):
                 out.append((x, y))
     return out
@@ -872,7 +904,7 @@ def greedy_kw(mk, title, subtitle, limit):
             add = [w for w in c if w not in chosen]
             if not add:
                 continue
-            if en and plural_pairs(chosen + add) != plural_pairs(chosen):
+            if en and plural_pairs(chosen + add, lang) != plural_pairs(chosen, lang):
                 continue  # an English s/es twin of a chosen word: lint would reject the field
             cand = chosen + add
             if len(",".join(cand)) > limit:
@@ -903,7 +935,7 @@ def pad_kw(mk, title, subtitle, kw, limit):
                 continue
             if any(fold(b) == w for b in mk.m["banned"]) or mk.m["relevance"].get(w) == "X":
                 continue  # never a brand, never a word whose own search intent is wrong
-            if lang == "en" and plural_pairs(chosen + extra + [w]) != plural_pairs(chosen + extra):
+            if lang == "en" and plural_pairs(chosen + extra + [w], lang) != plural_pairs(chosen + extra, lang):
                 continue  # English s/es twin of a word already in the field
             if len(",".join(chosen + extra + [w])) <= limit:
                 extra.append(w)
@@ -1024,14 +1056,16 @@ def robustness(mk, sets):
     """Mean normalised total across every horizon x field-weight scenario (0-100)."""
     saved_w = dict(MODEL["field_weight"])
     acc, n = [0.0] * len(sets), 0
-    for fw in ALT_WEIGHTS:
-        MODEL["field_weight"].update(fw)
-        for r in horizons(mk).values():
-            totals = [mk.score(s["title"], s["subtitle"], s["keywords"], ratings=r)[0] for s in sets]
-            top = max(totals) or 1
-            acc = [a + t / top for a, t in zip(acc, totals)]
-            n += 1
-    MODEL["field_weight"].update(saved_w)
+    try:
+        for fw in ALT_WEIGHTS:
+            MODEL["field_weight"].update(fw)
+            for r in horizons(mk).values():
+                totals = [mk.score(s["title"], s["subtitle"], s["keywords"], ratings=r)[0] for s in sets]
+                top = max(totals) or 1
+                acc = [a + t / top for a, t in zip(acc, totals)]
+                n += 1
+    finally:
+        MODEL["field_weight"].update(saved_w)
     for s, a in zip(sets, acc):
         s["scores"]["robust"] = round(100 * a / n)
 
@@ -1073,13 +1107,15 @@ def primary_horizon(mk):
 
 def sensitivity(mk, sets):
     saved = dict(MODEL["field_weight"])
-    for fw in ALT_WEIGHTS:
-        MODEL["field_weight"].update(fw)
-        totals = [mk.score(s["title"], s["subtitle"], s["keywords"])[0] for s in sets]
-        order = sorted(range(len(sets)), key=lambda i: -totals[i])
-        ranks = [order.index(i) + 1 for i in range(len(sets))]
-        yield fw, ranks
-    MODEL["field_weight"].update(saved)
+    try:
+        for fw in ALT_WEIGHTS:
+            MODEL["field_weight"].update(fw)
+            totals = [mk.score(s["title"], s["subtitle"], s["keywords"])[0] for s in sets]
+            order = sorted(range(len(sets)), key=lambda i: -totals[i])
+            ranks = [order.index(i) + 1 for i in range(len(sets))]
+            yield fw, ranks
+    finally:  # also when the caller stops reading early
+        MODEL["field_weight"].update(saved)
 
 
 def parse_set(s):
@@ -1535,8 +1571,8 @@ def auto_recheck(mk, a):
     for p, loc in jobs:  # real data first, so each report has today's ranks, ratings and competitor growth
         print(f"{store}: reading real data for {os.path.basename(p)}")
         if subprocess.run([sys.executable, os.path.abspath(__file__), "real", p] + common).returncode:
-            print(f"{store}: `real` failed for {os.path.basename(p)}; its report uses the cached real data",
-                  file=sys.stderr)
+            print(f"{store}: `real` failed for {os.path.basename(p)}; its report uses the real data read before this "
+                  "refresh, if there was any", file=sys.stderr)
     # The rechecks read cached data only, so they run side by side (Astro calls above never do).
     print(f"{store}: rechecking {', '.join(loc for _, loc in jobs)} (a few minutes)")
     # A listing judged only by what it adds to another (rule B) also needs the sets built for that pairing.
@@ -1645,6 +1681,8 @@ def main():
         run(mk, a)
     except CacheMiss as e:
         sys.exit(str(e) + "\nOpen Astro and rerun without --offline to fetch it.")
+    except NoTargets as e:
+        sys.exit(str(e))
 
 
 def run(mk, a):

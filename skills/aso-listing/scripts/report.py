@@ -115,8 +115,12 @@ def main():
     E.write_text(out, html)
     print(f"| Market | Verdict | Title | Subtitle | Score | Taps a day | Data |\n|---|---|---|---|---|---|---|")
     for x in data["listings"]:
+        # A listing judged with another one the store searches: its score and taps count both listings.
+        both = f" (with {x['report']['cross_with']})" if x["report"].get("cross_with") else ""
         print(f"| {x['market']} | {VERDICT[x['state']]} | {x['live']['title']} | {x['live']['subtitle']} | "
-              f"{x['report']['score']} | {x['report']['taps']} | {x['data_now']} |")
+              f"{x['report']['score']}{both} | {x['report']['taps']}{both} | {x['data_now']} |")
+    if any(x["report"].get("cross_with") for x in data["listings"]):
+        print("\n\"with <listing>\": the store also searches that listing, and the figure counts both.")
     if missing:
         print(f"\nNo recheck report yet for: {', '.join(missing)} (not on the page).")
     print(f"\nwritten: {out}")

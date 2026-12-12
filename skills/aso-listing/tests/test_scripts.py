@@ -8,7 +8,7 @@ import sys
 
 import pytest
 
-from fixture import APPS, CARE, LIVE, SCRIPTS
+from fixture import APPS, CARE, LIVE, PHRASES, SCRIPTS
 
 import aso_engine as E  # noqa: E402
 
@@ -189,7 +189,8 @@ def test_adopt_writes_every_decision_field_together(ws, report):
     assert e["title"] == "Plant Tracker - Leafkeep" and e["data_date"] == "2026-11-01"
     assert e["data_refresh_ids"] == {"us": "2026-11-01T10:00:00"}
     z = e["scores_at_decision"]
-    assert set(z) == {"date", "score", "taps_per_day"} and z["score"] == v1["score_now"] == E.fixed_score(z["taps_per_day"]["6 months"])
+    assert set(z) == {"date", "score", "taps_per_day"} and z["score"] == v1["score_now"] == E.fixed_score(v1["taps_now"]["6 months"])
+    assert z["taps_per_day"]["6 months"] == round(v1["taps_now"]["6 months"])
     assert e["alternatives"] == [{"label": "previous live", "title": LIVE[0], "subtitle": LIVE[1], "keywords": LIVE[2],
                                   "gain_at_decision_pct": E.gain_pct(live["scenario_taps"], v1["scenario_taps"])}]
     assert e["alternatives"][0]["gain_at_decision_pct"] > 0  # the live listing brought more than the pick
@@ -204,7 +205,8 @@ def test_writeup_fills_the_numbers_and_keeps_notes_safe(ws):
     out = run("writeup.py", ws / "en-US.json", "--pick", f"{LIVE[0]}|{LIVE[1]}", "--offline").stdout
     md = (ws / "results" / "en-US.md").read_text()
     assert md in out
-    assert f"| Title | {LIVE[0]} | {len(LIVE[0])}/30 |" in md and "| 1 ★ |" in md or " ★ |" in md
+    assert f"| Title | {LIVE[0]} | {len(LIVE[0])}/30 |" in md
+    assert " ★ |" in md  # the pick is starred in the top-10 table
     assert "## Top 8 phrases behind the pick" in md and "| plant care |" in md
     r = run("writeup.py", ws / "en-US.json", "--pick", f"{LIVE[0]}|{LIVE[1]}", "--offline", check=False)
     assert r.returncode and "--force" in r.stderr
@@ -239,8 +241,9 @@ def test_recheck_report_is_plain_and_flags_late_keywords(report):
     assert "scale" not in R  # no relative scale: every row carries its taps and its fixed score
     for r in R["title_c"] + R["sub_c"] + R["covered"] + R["missed"]:
         assert r["score"] == E.fixed_score(r["taps"])
+    scores = {r["label"]: r["score_now"] for r in d["sets"]}  # from the unrounded taps; the table shows them rounded
     for c in R["combos"]:
-        assert c["score"] == E.fixed_score(c["taps"])
+        assert c["score"] == scores[c["label"]]
     assert [c["gain"] for c in R["combos"]] == sorted((c["gain"] for c in R["combos"]), reverse=True)
     md = report.with_suffix(".md").read_text()
     owner, details = md.split("## Details: how the verdict was reached")
@@ -559,3 +562,241 @@ def test_by_default_a_report_compares_nothing(ws):
     owner, details = (ws / "out" / "recheck_us_en-US.md").read_text().split("## Details: how the verdict was reached")
     assert "⚠" not in owner and "This report compares nothing" in details
     assert recheck_json(ws, "cmp", "--compare")["drift"] is not None
+
+
+# ----------------------------------------------------------------------------- matching, the decision's data, edge cases
+LINT_M = {"limits": {"title": 30, "subtitle": 30, "keywords": 100}, "lang": "en", "brand": "Leafkeep", "title_visible": 26,
+          "stopwords": [], "banned": []}
+
+
+def test_english_singular_and_plural_fold_to_one_token():
+    for one, many in (("calorie", "calories"), ("movie", "movies"), ("tax", "taxes"), ("box", "boxes"), ("watch", "watches"),
+                      ("class", "classes"), ("diary", "diaries"), ("tracker", "trackers"), ("expense", "expenses"),
+                      ("tie", "ties")):
+        assert E.tokens(one, "en") == E.tokens(many, "en"), (one, many)
+    assert E.tokens("news", "en") == ["news"] != E.tokens("new", "en")  # a singular that only looks plural
+    assert E.tokens("glass apps", "en") == ["glass", "app"]  # -ss words and ordinary -s plurals as before
+    assert E.tokens("taxes", "es") == ["taxes"]  # English only
+    m = {"lang": "en", "stopwords": [], "category_words": []}
+    assert E.where("Calorie Counter - Leafkeep", "", "", "calories counter", m) == "title"
+    assert E.where("News Reader - Leafkeep", "", "", "new reader", m) is None
+
+
+def test_lint_twins_follow_the_same_folding():
+    assert "repeats title/subtitle words: ['calories']" in " ".join(E.lint(LINT_M, "Calorie Log - Leafkeep", "Watering", "calories,light"))
+    assert "tax/taxes" in " ".join(E.lint(LINT_M, "Plant Care - Leafkeep", "Watering", "tax,taxes"))
+    assert "movie/movies" in " ".join(E.lint(LINT_M, "Plant Care - Leafkeep", "Watering", "movie,movies"))
+    assert E.lint(LINT_M, "Plant Care - Leafkeep", "Watering", "new,news") == []  # not a twin: news is no plural
+
+
+BETTER_KW = KW_ONLY + "houseplant,light,meter,log,photo,guide,schedule,tracker"  # 10%+ more taps a day than the live field
+
+
+def entry(ws, locale="en-US"):
+    return json.loads((ws / "listings.json").read_text())["listings"][locale]
+
+
+def test_a_repop_or_a_retag_after_the_decision_gets_a_real_verdict(ws):
+    d = recheck_json(ws, "first", "--set", BETTER_KW)
+    fp = d["data_fingerprint"]
+    assert len(fp) == 16
+    run("listings.py", "adopt", ws, "--report", ws / "first" / "recheck_us_en-US.json", "--pick", "live", "--rebaseline",
+        "--alternatives", "", "--write")
+    assert entry(ws)["data_fingerprint"] == fp and entry(ws)["data_refresh_ids"] == {"us": "2026-11-01T10:00:00"}
+    d = recheck_json(ws, "same", "--set", BETTER_KW)
+    assert d["state"] == "keep" and "with this same data" in d["headline"] and d["data_fingerprint"] == fp
+    # measure --repop: popularity read again into the same refresh (same id, same date)
+    pops = ws / "cache" / "us" / "pops.json"
+    before = pops.read_text()
+    p = json.loads(before)
+    p["plant tracker"][0] += 20
+    pops.write_text(json.dumps(p))
+    d = recheck_json(ws, "repop", "--set", BETTER_KW)
+    assert d["data_fingerprint"] != fp and "same_data" not in d and "same data" not in d["headline"]
+    assert d["state"] == "change" and d["best"] == "kw"
+    assert "tags or popularity changed since" in (ws / "repop" / "recheck_us_en-US.md").read_text()
+    # a retag (a product change) on unchanged popularity
+    pops.write_text(before)
+    mf = ws / "en-US.json"
+    m = json.loads(mf.read_text())
+    m["relevance"]["plant journal"] = "H"
+    mf.write_text(json.dumps(m))
+    d = recheck_json(ws, "retag", "--set", BETTER_KW)
+    assert d["data_fingerprint"] != fp and "same data" not in d["headline"]
+    # an entry recorded before the fingerprint existed keeps the old behaviour: same refresh id = same data
+    L = json.loads((ws / "listings.json").read_text())
+    del L["listings"]["en-US"]["data_fingerprint"]
+    (ws / "listings.json").write_text(json.dumps(L))
+    assert "with this same data" in recheck_json(ws, "old", "--set", BETTER_KW)["headline"]
+
+
+def pair_recheck(ws, out, rule, tags=None, *args, **listing):
+    """Recheck es-MX as a second listing the US store searches next to en-US."""
+    L = json.loads((ws / "listings.json").read_text())
+    cross = {"with": "en-US", "market_file": "en-US.json", "role": "secondary", "rule": rule}
+    L["listings"]["es-MX"].update(dict(title="Plant Journal - Leafkeep", subtitle="Riego", keywords="diario", **listing),
+                                  cross=dict(cross, tags=tags) if tags else cross)
+    (ws / "listings.json").write_text(json.dumps(L))
+    run("recheck.py", ws / "es-MX.json", "--locale", "es-MX", "--offline", "--no-search", "--out", ws / out, *args)
+    return json.loads((ws / out / "recheck_us_es-MX.json").read_text())
+
+
+def test_a_paired_listings_fingerprint_covers_the_pairs_tags(ws):
+    a = pair_recheck(ws, "a", "B")["data_fingerprint"]
+    assert a == pair_recheck(ws, "a2", "B")["data_fingerprint"]
+    assert a != pair_recheck(ws, "b", "B", {"plant journal": "H"})["data_fingerprint"]  # a tag used only for the pair
+    m = json.loads((ws / "en-US.json").read_text())
+    m["relevance"]["plant diary"] = "H"  # the other listing's market file is retagged
+    (ws / "en-US.json").write_text(json.dumps(m))
+    assert a != pair_recheck(ws, "c", "B")["data_fingerprint"]
+
+
+def test_a_refresh_keeps_the_last_real_data(ws, monkeypatch, capsys):
+    """--fresh swaps the cache: real/ goes with it, so a `real` that fails afterwards leaves the last read in place."""
+    real = ws / "cache" / "us" / "real"
+    real.mkdir()
+    (real / "ratings.json").write_text(json.dumps({"date": "2026-11-02", "app": {"currentCount": 140, "history": []}}))
+
+    def call(self, tool, args, attempts=6):  # a stand-in for Astro: no call leaves the process
+        if tool == "get_app_keywords":
+            return {"keywords": [{"keyword": p, "store": "us", "popularity": v[2], "difficulty": v[3]} for p, v in PHRASES.items()]}
+        return {"store": "us", "results": []}
+    monkeypatch.setattr(E.Astro, "call", call)
+    monkeypatch.setattr(E, "SETTLE_SECONDS", 0)
+    E.load_model(E.model_path(str(ws)))
+    mk = E.Market(str(ws / "en-US.json"), str(ws), app_id="100", fresh=True, force_fresh=True)
+    assert json.loads((ws / "cache" / "us" / "refreshed.json").read_text())["snapshot"] == "history/2026-11-01/us"
+    assert json.loads((real / "ratings.json").read_text())["app"]["currentCount"] == 140  # carried into the new cache
+    assert (ws / "history" / "2026-11-01" / "us" / "real" / "ratings.json").exists()  # and kept with the snapshot
+    E.apply_horizons(mk, str(ws))
+    assert mk.m["horizons_source"].startswith("real ratings") and mk.m["horizon_ratings"] == 140
+    # `real` fails after the refresh: the message says what the report then stands on
+    monkeypatch.setattr(E.subprocess, "run", lambda argv, **k: argparse.Namespace(returncode="real" in argv))
+    monkeypatch.setattr(E.subprocess, "Popen", lambda argv, **k: argparse.Namespace(wait=lambda: 0))
+    E.auto_recheck(mk, argparse.Namespace(model=None, overrides=None, horizons=None, platform=None))
+    err = capsys.readouterr().err
+    assert "`real` failed for en-US.json" in err and "read before this refresh" in err and "cached real data" not in err
+
+
+def test_a_passed_over_keyword_field_keeps_its_bar_in_any_order(ws):
+    L = json.loads((ws / "listings.json").read_text())
+    L["listings"]["en-US"]["alternatives"] = [dict(label="kw", title=LIVE[0], subtitle=LIVE[1],
+                                                   keywords=BETTER_KW.split("|")[3], gain_at_decision_pct=14)]
+    (ws / "listings.json").write_text(json.dumps(L))
+    d = recheck_json(ws, "out", "--set", "again|" + LIVE[0] + "|" + LIVE[1] + "|tracker, schedule,houseplant,light,meter,log,photo,Guide")
+    needs = {r["label"]: r["needs"] for r in d["sets"]}
+    assert needs["kw"] == needs["again"] == 24.0  # the same words in another order are the same passed-over option
+    assert d["state"] == "keep" and "a change needs 24% or more" in d["headline"]
+    other = recheck_json(ws, "other", "--set", "more|" + LIVE[0] + "|" + LIVE[1] + "|houseplant,light,meter,log,schedule,tracker,routine")
+    assert next(r for r in other["sets"] if r["label"] == "more")["needs"] == 10.0  # other words: a new option
+
+
+def test_rule_a_reads_every_number_from_the_pairs_view(ws):
+    """Cross rule A (this listing alone, on the storefront's tags and horizons): taps, the full estimate and the
+    keyword tables come from the same view."""
+    thin_top_10(ws, "plant journal")
+    d = pair_recheck(ws, "out", "A")
+    R = d["report"]
+    live = next(c for c in R["combos"] if c["live"])
+    assert live["taps"] > 0 and live["taps_sure"] <= live["taps"] < live["taps_full"]  # plant journal is ◇ here
+    assert R["covered_n"] >= 1 and any(r["phrase"] == "plant journal" and r["open"] for r in R["covered"])
+    assert round(sum(r["value"] for r in R["covered"])) == live["taps"] == R["taps"]
+    assert not R["both_listings"] and R["cross_with"] is None  # alone: no "adds to the other listing" caption
+    b = pair_recheck(ws, "b", "B")["report"]  # rule B is unchanged: both listings searched
+    assert b["both_listings"] and next(c for c in b["combos"] if c["live"])["taps"] > live["taps"]
+
+
+def test_no_target_above_the_floor_is_a_message_not_a_crash(ws):
+    snap = ws / "history" / "2026-08-01" / "us"  # a snapshot with popularity but no top 10s
+    (snap / "serp").mkdir(parents=True)
+    (snap / "pops.json").write_text((ws / "history" / "2026-09-01" / "us" / "pops.json").read_text())
+    r = run("recheck.py", ws / "en-US.json", "--offline", "--no-search", "--out", ws / "o1", "--snapshot", snap, check=False)
+    assert r.returncode and "holds no top 10" in r.stderr and "Traceback" not in r.stderr
+    pops = ws / "cache" / "us" / "pops.json"  # every phrase still reads the floor (new phrases are measured late)
+    pops.write_text(json.dumps({k: [5, v[1]] for k, v in json.loads(pops.read_text()).items()}))
+    for script, args in (("recheck.py", ("--no-search", "--out", ws / "o2")), ("aso_engine.py", ("--out", ws / "o3")),
+                         ("consolidate.py", ("--out", ws / "o4"))):
+        if script == "consolidate.py":
+            (ws / "scorecard_us_en-US.json").write_text(json.dumps([dict(title=LIVE[0], subtitle=LIVE[1], keywords=LIVE[2])]))
+        r = run(script, *(["optimize"] if script == "aso_engine.py" else []), ws / "en-US.json", "--offline", *args, check=False)
+        assert r.returncode and "no target phrase" in r.stderr and "Traceback" not in r.stderr, (script, r.stderr)
+
+
+def test_the_report_scores_the_unrounded_taps_like_the_scorecard(ws):
+    pops = ws / "cache" / "us" / "pops.json"  # a small market: a few taps a day, where rounding first moves the score
+    pops.write_text(json.dumps({k: [min(v[0], 9), v[1]] for k, v in json.loads(pops.read_text()).items()}))
+    d = recheck_json(ws, "out", "--set", BETTER_KW, "--set", "v1|Plant Tracker - Leafkeep|Plant Care & Watering Schedule|light,meter")
+    ph = d["primary_horizon"]
+    taps = {r["label"]: r["taps_now"][ph] for r in d["sets"]}
+    assert any(E.fixed_score(t) != E.fixed_score(round(t)) for t in taps.values()), taps  # this data tells the two apart
+    for r in d["sets"]:
+        assert r["score_now"] == E.fixed_score(taps[r["label"]])
+    for c in d["report"]["combos"]:
+        assert c["score"] == E.fixed_score(taps[c["label"]]) and c["taps"] == round(taps[c["label"]])
+    assert d["report"]["score"] == E.fixed_score(taps["live"])
+    card = run("aso_engine.py", "score", ws / "en-US.json", "--offline", "--set", f"live|{LIVE[0]}|{LIVE[1]}|{LIVE[2]}").stdout
+    row = next(line for line in card.splitlines() if line.startswith("| live |"))
+    assert row.split("|")[10].strip() == str(d["report"]["score"])  # the scorecard's Score column
+
+
+ALTCAP_JS = "console.log(JSON.stringify({altcap: els.altcap.textContent, all: els.allrows.innerHTML}));"
+
+
+def page_text(ws, *reports):
+    """What the page's script writes for its last market, or None without node."""
+    out = run("report.py", ws, "--reports", *reports, "--out", ws / "page.html").stdout
+    if not shutil.which("node"):
+        return out, None
+    r = subprocess.run(["node", "-e", PAGE_JS.replace("console.log(JSON.stringify({shown: n, bad}));", ALTCAP_JS),
+                        str(ws / "page.html")], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    return out, json.loads(r.stdout)
+
+
+def test_the_full_estimate_caption_states_the_models_share(ws):
+    m = json.loads((SCRIPTS / "model.json").read_text())
+    m["open_keyword"]["value"] = 0.25  # a workspace model that counts open keywords at a quarter
+    (ws / "model.json").write_text(json.dumps(m))
+    thin_top_10(ws, "plant journal")
+    d = recheck_json(ws, "out", "--set", "mine|Plant Journal - Leafkeep|Watering Reminder|light,meter,log")
+    assert d["report"]["open_value"] == 0.25
+    md = (ws / "out" / "recheck_us_en-US.md").read_text()
+    assert "Taps a day at full estimate: " in md and md.count("counts at 25% of its estimate") == 2 and "a tenth" not in md
+    assert "a tenth" not in (SCRIPTS.parent / "assets" / "report-template.html").read_text()
+    _, page = page_text(ws, ws / "out" / "recheck_us_en-US.json")
+    if page:
+        assert "so it counts at 25% of its estimate; this column counts it in full" in page["altcap"]
+
+
+def test_the_overview_marks_figures_that_count_both_listings(ws, report):
+    pair_recheck(ws, "pair", "B")
+    out, page = page_text(ws, report, ws / "pair" / "recheck_us_es-MX.json")
+    rows = {line.split("|")[1].strip(): line for line in out.splitlines() if line.startswith("| United States")}
+    assert rows["United States (es-MX)"].count("(with en-US)") == 2  # its score and its taps a day
+    assert "(with" not in rows["United States (en-US)"]
+    if page:
+        assert page["all"].count("(with en-US)") == 2
+
+
+def test_scenario_weights_are_restored_when_scoring_fails(ws):
+    mk = market(ws)
+    E.apply_horizons(mk, str(ws))
+    sets = [dict(title=LIVE[0], subtitle=LIVE[1], keywords=LIVE[2], scores={})]
+    weights = dict(E.MODEL["field_weight"])
+    calls = []
+
+    def score(*a, **k):
+        calls.append(a)
+        if len(calls) > 4:  # fails under the second weighting
+            raise E.CacheMiss("no top 10")
+        return 1.0, {}
+    mk.score = score
+    with pytest.raises(E.CacheMiss):
+        E.robustness(mk, sets)
+    assert E.MODEL["field_weight"] == weights
+    del mk.score
+    rows = E.sensitivity(mk, sets)
+    next(rows), next(rows)
+    assert E.MODEL["field_weight"] != weights  # mid-way: the second weighting is in force
+    rows.close()
+    assert E.MODEL["field_weight"] == weights
