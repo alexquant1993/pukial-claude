@@ -1,0 +1,23 @@
+{
+  "@@locale": "es",
+  "errorUnknown": "Un error desconocido ha ocurrido.",
+  "updateRequiredTitle": "Actualización requerida",
+  "updateRequiredBody": "Una nueva versión está disponible. Por favor actualice para continuar.",
+  "updateNow": "Actualizar ahora",
+  "linkOpenError": "No pudimos abrir el enlace.",
+  "signInForgotPassword": "¿Olvidó su contraseña?",
+  "budgetExceededToast": "Te pasaste de tu presupuesto de {category}.",
+  "currencyOfflineNote": "Las tasas de cambio no pueden ser actualizadas mientras estás fuera de línea.",
+  "subscriptionRenewal": "Tu suscripción se renueva en {days, plural, =1{1 día} other{{days} días}}.",
+  "privacyAiOff": "La IA está apagada. Tus datos nunca dejan tu teléfono.",
+  "yearInReviewPushTitle": "Tu año en revisión",
+  "holdToEditTip": "Mantén presionado una categoría para editarla.",
+  "noSpendDay": "Día sin gastos",
+  "a11yCategoryRow": "{category}, {amount} de {limit} gastado",
+  "emptyTransactions": "Nada por aquí todavía. ¡Agrega tu primer gasto!",
+  "morningGreeting": "¡Buenos días! Hagamos que hoy cuente.",
+  "receiptScansLeft": "Te {count, plural, =1{queda 1 escaneo} other{quedan {count} escaneos}} este mes",
+  "resistedPurchase": "¡Lo resististe! Tu billetera te lo agradece.",
+  "invitePartnerTitle": "Invita a tu pareja",
+  "settingsSave": "Salvar cambios"
+}
