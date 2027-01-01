@@ -103,42 +103,78 @@ test('looking ahead to a labelled tap or field works past a scroll', () => {
   assert.deepEqual([ahead.match.label, ahead.cursor, ahead.skipped], ['Developer', 3, 2]);
 });
 
-// A phone whose list shows "Developer" after `hidden` scrolls; the screen looks the same until then.
-async function replayOn({ hidden, maxSteps }) {
-  const acts = [];
-  let scrolls = 0, opened = false;
+const scrollDown = { kind: 'scroll', direction: 'down', description: 'Scroll down to reveal more content on this screen.' };
+
+// A phone with one long list: `row` shows only `at` scrolls down, and the list ends at `bottom`. Jev scrolls up to the row
+// and taps it, or asks for help the first `helps` times.
+async function phone({ row = 'Developer', at, bottom = 20, maxSteps, capture = [] }, use) {
+  const acts = [], shots = [];
+  let y = 0, opened = false, asked = 0, helps = 0;
   const nodes = labels => labels.map((label, i) => ({ index: i + 1, ref: `e${i}`, type: 'Button', label, rect: { x: 0, y: 60 * i, width: 300, height: 44 } }));
-  const look = () => ({ ms: 1, changed: true, snapshot: { nodes: nodes(opened ? ['Loaded'] : ['About', ...(scrolls >= hidden ? ['Developer'] : [])]) } });
+  const look = () => ({ nodes: nodes(opened ? ['Loaded'] : [`Row ${y}`, ...(y === at ? [row] : [])]) });
+  let before = '';
   const device = {
-    session: 's', target: { platform: 'ios' }, open: async () => null, close: async () => {},
-    snapshot: async () => look().snapshot, observeAfter: async () => look(),
-    act: async a => { acts.push(a.label ?? a.kind); if (a.kind === 'scroll') scrolls++; if (a.label === 'Developer') opened = true; },
+    session: 's', target: { platform: 'ios' }, open: async () => { y = 0; opened = false; return null; }, close: async () => {},
+    snapshot: async () => look(), screenshot: async () => { shots.push(y); },
+    observeAfter: async () => { const now = JSON.stringify(look()); const changed = now !== before; before = now; return { ms: 1, changed, snapshot: look() }; },
+    act: async a => {
+      before = JSON.stringify(look());
+      acts.push(a.label ?? a.direction ?? a.kind);
+      if (a.kind === 'scroll') y = Math.max(0, Math.min(bottom, y + (a.direction === 'down' ? 1 : -1)));
+      if (a.label === row) opened = true;
+    },
   };
-  const asked = [];
   const jev = { warm: async () => {}, step: async ({ actions }) => {
-    asked.push(actions.length);
-    return { choice: opened ? 'done_pass' : 'need_help', confidence: 1, margin: 1, goalMet: opened ? 1 : 0, latencyMs: 0, captureProbabilities: {}, probabilities: {} };
+    asked++;
+    const choice = helps-- > 0 ? 'need_help' : opened ? 'done_pass' : actions.find(a => a.label === row)?.id ?? 'scroll_up';
+    return { choice, confidence: 1, margin: 1, goalMet: opened ? 1 : 0, latencyMs: 0, captureProbabilities: Object.fromEntries(capture.map(c => [c.id, 0])), probabilities: {} };
   } };
-  const scroll = { kind: 'scroll', direction: 'down', description: 'Scroll down to reveal more content on this screen.' };
   const runDir = await mkdtemp(join(tmpdir(), 'app-pilot-loop-'));
-  try {
-    const flow = { id: 'f', app: 'a', goal: 'g', inputs: {}, labels: {}, capture: [], allow: [], maxSteps };
-    const state = await runFlow({ flow, device, jev, runDir, replay: [scroll, press('Developer'), { kind: 'end' }] });
-    return { state, acts, asked };
-  } finally { await rm(runDir, { recursive: true, force: true }); }
+  const flow = { id: 'f', app: 'a', goal: 'g', inputs: {}, labels: {}, capture, allow: [], maxSteps };
+  const run = async (replay, { resume = false, askForHelp = 0 } = {}) => {
+    acts.length = 0; shots.length = 0; asked = 0; helps = askForHelp;
+    const state = await runFlow({ flow, device, jev, runDir, replay, resume });
+    return { state, acts: [...acts], shots: [...shots], asked };
+  };
+  try { await use(run); } finally { await rm(runDir, { recursive: true, force: true }); }
 }
 
 test('a run scrolls on for a missing tap within its step limit, and records the path as it was', async () => {
-  const { state, acts, asked } = await replayOn({ hidden: 5, maxSteps: 3 });
-  assert.equal(state.result.status, 'passed');
-  assert.deepEqual(acts, [...Array(5).fill('scroll'), 'Developer']);
-  assert.deepEqual(state.path.map(s => s.kind), ['scroll', 'press', 'end']);
-  assert.equal(asked.length, 1);
+  const capture = [{ id: 'developer-row', when: 'The row Developer.', threshold: 0.85 }];
+  await phone({ at: 5, maxSteps: 3, capture }, async run => {
+    const { state, acts, shots, asked } = await run([scrollDown, { ...press('Developer'), captures: ['developer-row'] }, { kind: 'end' }]);
+    assert.equal(state.result.status, 'passed');
+    assert.deepEqual(acts, [...Array(5).fill('down'), 'Developer']);
+    assert.deepEqual(state.path.map(s => s.kind), ['scroll', 'press', 'end']);
+    assert.equal(asked, 1);
+    // One picture, of the screen that shows the row, none while looking for it.
+    assert.deepEqual(shots, [5]);
+  });
 });
 
-test('a run stops scrolling for a tap that is gone, and Jev takes over', async () => {
-  const { state, acts, asked } = await replayOn({ hidden: Infinity, maxSteps: 3 });
-  assert.equal(acts.length, 9);
-  assert.equal(asked.length, 1);
-  assert.equal(state.result.reason, 'jev_requested_help');
+test('a run stops scrolling for a tap that is gone, and the recording it then makes replays', async () => {
+  // The row is there from the first scroll on, under a new name.
+  await phone({ row: 'Advanced', at: 1, maxSteps: 30 }, async run => {
+    const first = await run([scrollDown, press('Developer'), { kind: 'end' }]);
+    assert.deepEqual(first.acts, [...Array(9).fill('down'), ...Array(8).fill('up'), 'Advanced']);
+    assert.equal(first.state.result.status, 'passed');
+    const second = await run(first.state.path);
+    assert.equal(second.state.result.status, 'passed');
+    assert.equal(second.asked, 1);
+  });
+  // At the end of the list the scrolls move nothing, so they are not recorded: a replay would stop there.
+  await phone({ row: 'Advanced', at: 1, bottom: 3, maxSteps: 30 }, async run => {
+    const first = await run([scrollDown, press('Developer'), { kind: 'end' }]);
+    assert.deepEqual(first.state.path.map(s => s.direction ?? s.kind), ['down', 'down', 'down', 'up', 'up', 'press', 'end']);
+    assert.equal((await run(first.state.path)).state.result.status, 'passed');
+  });
+});
+
+test('a resumed run keeps its step limit after looking again', async () => {
+  await phone({ row: 'Advanced', at: 9, maxSteps: 8 }, async run => {
+    const first = await run([scrollDown, press('Developer'), { kind: 'end' }], { askForHelp: 1 });
+    assert.equal(first.state.result.status, 'needs_help');
+    const resumed = await run(null, { resume: true });
+    assert.equal(resumed.state.result.status, 'passed');
+  });
 });

@@ -89,7 +89,12 @@ export async function runFlow({ flow, device, jev, runDir, resume = false, note,
   // A language-changing flow's recording depends on the language the app starts in, known after the first look.
   const replayFor = typeof replay === 'function' ? replay : null;
   if (replayFor) replay = null;
-  let cursor = 0, again = 0, looks = 0, lastSignature = '', repeats = 0, failures = 0, captureWaits = 0, settleWaits = 0, recording = false, next = null, diverged = !replay?.length;
+  let cursor = 0, again = 0, lastSignature = '', repeats = 0, failures = 0, captureWaits = 0, settleWaits = 0, recording = false, next = null, diverged = !replay?.length;
+
+  // The looks again that moved the screen. A found step drops them: each replay finds it by itself, and the recording would
+  // only grow. When the step is not found they join the recording, because what comes next starts from where they ended.
+  const looked = [];
+  const stopLooking = () => { again = 0; state.path.push(...looked.splice(0)); };
 
   const waitForContent = () => waitForContentOn(device, flow.scope);
 
@@ -98,8 +103,9 @@ export async function runFlow({ flow, device, jev, runDir, resume = false, note,
     if (opened) state.device = opened;
     if (record) { await device.startRecording(join(runDir, `run-${state.step}.mp4`)); recording = true; }
 
-    // Looking again for a recorded step is no step of the flow, so it does not use up the flow's limit.
-    while (state.step < maxSteps + looks) {
+    // Looking again for a recorded step is no step of the flow, so it does not use up the flow's limit,
+    // a resumed run's included.
+    while (state.step < maxSteps + (state.looks ?? 0)) {
       if (Date.now() > deadline) { result = { status: 'incomplete', reason: 'timeout' }; break; }
       state.step++;
       const t = { step: state.step };
@@ -146,7 +152,7 @@ export async function runFlow({ flow, device, jev, runDir, resume = false, note,
 
       // A recorded path replays with no model call and no pixel check; the first step it cannot match hands control to Jev.
       const upcoming = diverged ? null : replay[cursor];
-      if (!upcoming) again = 0;
+      if (!upcoming) stopLooking();
       const replaying = upcoming && upcoming.kind !== 'end' && upcoming.kind !== 'handoff';
       if (!replaying) await see();
       let built = buildActions(snapshot, flow.inputs, flow.labels, ocrFallback);
@@ -156,7 +162,7 @@ export async function runFlow({ flow, device, jev, runDir, resume = false, note,
         const step = matchReplay(built.actions, replay, cursor, again);
         again = step.again ?? 0;
         if (again) {
-          looks++;
+          state.looks = (state.looks ?? 0) + 1;
           log(`   replay looks again (${again}) for: ${step.planned.description}`);
           decision = { choice: step.match.id, confidence: 1, margin: 1, goalMet: 0, latencyMs: 0, source: 'replay',
             captureProbabilities: Object.fromEntries(pending.map(c => [c.id, 0])) };
@@ -168,8 +174,10 @@ export async function runFlow({ flow, device, jev, runDir, resume = false, note,
             captureProbabilities: Object.fromEntries(pending.map(c => [c.id, planned.captures?.includes(c.id) ? 1 : 0])) };
           state.replayed++;
           cursor = step.cursor;
+          looked.length = 0;
         } else {
           diverged = true;
+          stopLooking();
           if (step.stop === 'end') {
             // The recorded path is exhausted; its last screen's captures are known, and Jev confirms the goal.
             plannedCaptures = step.planned.captures ?? [];
@@ -348,8 +356,9 @@ export async function runFlow({ flow, device, jev, runDir, resume = false, note,
       const diff = next.changed ? screenDiff(snapshot, next.snapshot) : '';
       state.history.push(`${action.description} -> ${actError ? `failed (${actError.slice(0, 80)})` : next.changed ? `changed (${diff || 'layout only'})` : 'no visible change'}`);
       if (actError) diverged = true;
-      // A look again is not recorded: each replay finds the step by itself, and the recording would only grow.
-      if (!again) state.path.push({ kind: action.kind, description: action.description, label: action.label, inputName: action.inputName, direction: action.direction, key: action.key, verified: action.verified, captures: capturedNow });
+      const recorded = { kind: action.kind, description: action.description, label: action.label, inputName: action.inputName, direction: action.direction, key: action.key, verified: action.verified, captures: capturedNow };
+      if (!again) state.path.push(recorded);
+      else if (next.changed) looked.push(recorded);
       await save();
     }
   } catch (error) {
