@@ -130,7 +130,8 @@ app-pilot run-all .app-pilot/app-map.yaml [--flows a,b] [--platforms ios,android
   it as a launch argument; Android 13+ as a per-app language. Apps with their own in-app language
   setting ignore both: give them `language-<tag>` flows and run one before a locale batch.
 - A passing run records `.app-pilot/paths/<flow>-<platform>-<locale>.json`; later runs replay it and
-  only call Jev where the app has changed, plus one final "goal met" check. `--explore` ignores it.
+  only call Jev where the app has changed, plus one final "goal met" check. A missing recorded tap is looked for
+  first: after a scroll by scrolling on (at most 8 times), else by waiting twice. `--explore` ignores it.
   A run that passed after a handoff and `--resume` records too, with the handoff kept as a gap
   (`partial: true`): a replay stops there and Jev carries on; a later clean pass rewrites it without the gap.
   Language flows (see `references/app-map.md`) are keyed by the language the app starts in instead:

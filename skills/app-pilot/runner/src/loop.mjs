@@ -28,23 +28,42 @@ export function verdictOutcome(action, decision, policy = POLICY) {
   return isClear(decision, policy) ? 'failed' : 'uncertain_fail';
 }
 
+const SCROLLS_AGAIN = 8;
+const WAITS_AGAIN = 2;
+
+/** A step that names one control. Scroll, wait and back fit every screen, and so does a labelled back button. */
+const namesAControl = step => ['press', 'fill'].includes(step.kind) && !/^back\b/i.test(step.label ?? '');
+
 /**
  * The next recorded step for this screen. A handoff step (the host acted there) and the end of the path stop the
  * replay; re-syncing never skips across a handoff, since what the host did there is unknown.
+ * A missing tap or field is looked for, not skipped: after a recorded scroll the same scroll again, else a wait. That
+ * answer leaves the cursor where it is and counts in `again`, which the caller hands back until the cursor moves.
  */
-export function matchReplay(actions, replay, cursor) {
+export function matchReplay(actions, replay, cursor, again = 0) {
   const planned = replay[cursor];
   if (!planned?.kind) return { stop: 'diverged', planned };
   if (planned.kind === 'end' || planned.kind === 'handoff') return { stop: planned.kind, planned };
   const match = findPlanned(actions, planned);
   if (match) return { match, planned, cursor: cursor + 1, skipped: 0 };
+  const last = replay[cursor - 1];
+  const scrolled = last?.kind === 'scroll';
+  // Just after a scroll the control is further along the list; what shows now (a later tap included) is no reason to skip it.
+  if (scrolled && again < SCROLLS_AGAIN) {
+    const scroll = findPlanned(actions, last);
+    if (scroll) return { match: scroll, planned, cursor, skipped: 0, again: again + 1 };
+  }
+  if (scrolled) return { stop: 'diverged', planned };
   // Re-sync: a step already satisfied (e.g. an intro the app skipped this time) should not end the replay.
   for (let ahead = 1; ahead <= 2; ahead++) {
     const later = replay[cursor + ahead];
     if (!later?.kind || later.kind === 'end' || later.kind === 'handoff') break;
+    if (!namesAControl(later)) continue;
     const found = findPlanned(actions, later);
     if (found) return { match: found, planned: later, cursor: cursor + ahead + 1, skipped: ahead };
   }
+  const wait = again < WAITS_AGAIN ? actions.find(a => a.kind === 'wait') : null;
+  if (wait) return { match: wait, planned, cursor, skipped: 0, again: again + 1 };
   return { stop: 'diverged', planned };
 }
 
@@ -70,7 +89,12 @@ export async function runFlow({ flow, device, jev, runDir, resume = false, note,
   // A language-changing flow's recording depends on the language the app starts in, known after the first look.
   const replayFor = typeof replay === 'function' ? replay : null;
   if (replayFor) replay = null;
-  let cursor = 0, lastSignature = '', repeats = 0, failures = 0, captureWaits = 0, settleWaits = 0, recording = false, next = null, diverged = !replay?.length;
+  let cursor = 0, again = 0, lastSignature = '', repeats = 0, failures = 0, captureWaits = 0, settleWaits = 0, recording = false, next = null, diverged = !replay?.length;
+
+  // The looks again that moved the screen. A found step drops them: each replay finds it by itself, and the recording would
+  // only grow. When the step is not found they join the recording, because what comes next starts from where they ended.
+  const looked = [];
+  const stopLooking = () => { again = 0; state.path.push(...looked.splice(0)); };
 
   const waitForContent = () => waitForContentOn(device, flow.scope);
 
@@ -79,7 +103,9 @@ export async function runFlow({ flow, device, jev, runDir, resume = false, note,
     if (opened) state.device = opened;
     if (record) { await device.startRecording(join(runDir, `run-${state.step}.mp4`)); recording = true; }
 
-    while (state.step < maxSteps) {
+    // Looking again for a recorded step is no step of the flow, so it does not use up the flow's limit,
+    // a resumed run's included.
+    while (state.step < maxSteps + (state.looks ?? 0)) {
       if (Date.now() > deadline) { result = { status: 'incomplete', reason: 'timeout' }; break; }
       state.step++;
       const t = { step: state.step };
@@ -126,14 +152,21 @@ export async function runFlow({ flow, device, jev, runDir, resume = false, note,
 
       // A recorded path replays with no model call and no pixel check; the first step it cannot match hands control to Jev.
       const upcoming = diverged ? null : replay[cursor];
+      if (!upcoming) stopLooking();
       const replaying = upcoming && upcoming.kind !== 'end' && upcoming.kind !== 'handoff';
       if (!replaying) await see();
       let built = buildActions(snapshot, flow.inputs, flow.labels, ocrFallback);
       const pending = flow.capture.filter(c => !state.captured[c.id]);
       let decision = null, plannedCaptures = [];
       if (upcoming) {
-        const step = matchReplay(built.actions, replay, cursor);
-        if (step.match) {
+        const step = matchReplay(built.actions, replay, cursor, again);
+        again = step.again ?? 0;
+        if (again) {
+          state.looks = (state.looks ?? 0) + 1;
+          log(`   replay looks again (${again}) for: ${step.planned.description}`);
+          decision = { choice: step.match.id, confidence: 1, margin: 1, goalMet: 0, latencyMs: 0, source: 'replay',
+            captureProbabilities: Object.fromEntries(pending.map(c => [c.id, 0])) };
+        } else if (step.match) {
           const { match, planned } = step;
           if (step.skipped) log(`   replay re-synced: skipped ${step.skipped} recorded step(s)`);
           if (planned.verified) match.verified = true;
@@ -141,8 +174,10 @@ export async function runFlow({ flow, device, jev, runDir, resume = false, note,
             captureProbabilities: Object.fromEntries(pending.map(c => [c.id, planned.captures?.includes(c.id) ? 1 : 0])) };
           state.replayed++;
           cursor = step.cursor;
+          looked.length = 0;
         } else {
           diverged = true;
+          stopLooking();
           if (step.stop === 'end') {
             // The recorded path is exhausted; its last screen's captures are known, and Jev confirms the goal.
             plannedCaptures = step.planned.captures ?? [];
@@ -258,7 +293,8 @@ export async function runFlow({ flow, device, jev, runDir, resume = false, note,
       settleWaits = 0;
       const before = fingerprint(snapshot);
       const signature = before + action.description;
-      repeats = signature === lastSignature ? repeats + 1 : 0;
+      // Looking again has its own limit, after which Jev takes over; it is not the flow going round in circles.
+      repeats = signature === lastSignature && !again ? repeats + 1 : 0;
       lastSignature = signature;
       if (repeats >= 2) { log(line()); await trace(entry); result = handoff('no_progress', { snapshotFile, actions, decision }); break; }
 
@@ -320,7 +356,9 @@ export async function runFlow({ flow, device, jev, runDir, resume = false, note,
       const diff = next.changed ? screenDiff(snapshot, next.snapshot) : '';
       state.history.push(`${action.description} -> ${actError ? `failed (${actError.slice(0, 80)})` : next.changed ? `changed (${diff || 'layout only'})` : 'no visible change'}`);
       if (actError) diverged = true;
-      state.path.push({ kind: action.kind, description: action.description, label: action.label, inputName: action.inputName, direction: action.direction, key: action.key, verified: action.verified, captures: capturedNow });
+      const recorded = { kind: action.kind, description: action.description, label: action.label, inputName: action.inputName, direction: action.direction, key: action.key, verified: action.verified, captures: capturedNow };
+      if (!again) state.path.push(recorded);
+      else if (next.changed) looked.push(recorded);
       await save();
     }
   } catch (error) {
